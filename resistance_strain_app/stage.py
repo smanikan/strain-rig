@@ -169,6 +169,12 @@ class Grbl:
                 self.stop(); raise StageError("stopped")
             self.cmd(ln, timeout=600)
 
+    def set_setting(self, n, value):
+        """write one GRBL setting ($100, $101 ... are stored in the controller) and read all of them back"""
+        if self.state != "Idle":
+            raise StageError(f"stage is '{self.state}': it must be idle to change a setting")
+        self.cmd(f"${int(n)}={value:.4f}"); time.sleep(0.3); self.read_settings()
+
     def set_zero(self):
         """the present position becomes X 0, Y 0 in work coordinates (G92 offsets cleared, G54 set)"""
         if self.state != "Idle":
@@ -283,6 +289,9 @@ class SimGrbl:
     def jog(self, axis, dist, feed):
         t = list(self.pos); t["XYZ".index(axis)] += dist
         self._enqueue(("move", t, feed))
+
+    def set_setting(self, n, value):
+        self.gs[int(n)] = float(value)
 
     def set_zero(self):
         with self._lock:

@@ -522,6 +522,22 @@ class H(BaseHTTPRequestHandler):
                 else:
                     x = fnum(body.get("e"), 0.0); APP.pstop.clear()
                     threading.Thread(target=lambda: _safe(st.goto, x, APP.pstop), daemon=True).start(); e = ""
+            elif p == "/api/stage/calib":
+                ax = body.get("axis", "X"); n = 100 if ax == "X" else 101
+                cmdd, meas = fnum(body.get("commanded")), fnum(body.get("measured"))
+                if not st.dev or APP.prog["active"]:
+                    e = "stage not connected or a program is running"
+                elif not cmdd or not meas or cmdd <= 0 or meas <= 0:
+                    e = "give the commanded and the measured travel in mm (both above zero)"
+                elif n not in st.dev.gs:
+                    e = "the steps/mm of this controller could not be read"
+                else:
+                    old = st.dev.gs[n]; new = old * cmdd / meas
+                    if not 0.2 < new / old < 5:
+                        e = f"that would change steps/mm by a factor {new / old:.2f}: check the two numbers"
+                    else:
+                        st.dev.set_setting(n, new)
+                        APP.log(f"{ax}: steps/mm ${n} changed from {old:.3f} to {new:.3f} (commanded {cmdd:g} mm, measured {meas:g} mm)"); e = ""
             elif p == "/api/stage/unlock":
                 st.dev.unlock(); st.dev.cmd("G21"); st.dev.cmd("G90"); e = ""
             elif p == "/api/stage/home":

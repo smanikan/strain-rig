@@ -36,6 +36,10 @@ table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:ta
  <div class="row"><div><label>Jog step (mm)</label><input id="jst" value="0.5"></div><button data-j="S,1">Apart</button><button data-j="R,1">Together</button></div>
  <div class="row"><button data-j="X,-1">X −</button><button data-j="X,1">X +</button><button data-j="Y,-1">Y −</button><button data-j="Y,1">Y +</button></div>
  <div class="row"><button id="szero" class="go">Set zero strain here (X 0, Y 0)</button></div>
+ <details style="margin-bottom:8px"><summary style="cursor:pointer;font-size:13px">Check the travel (steps/mm) <span id="spm" style="color:var(--mut)"></span></summary>
+  <div class="note">1 Mark a grip. 2 Jog that axis by the step below. 3 Measure how far it really moved with a calliper. 4 Type both numbers and press Correct. Repeat until they agree, for X and for Y.</div>
+  <div class="row" style="margin-top:6px"><div><label>Axis</label><select id="cax"><option>X</option><option>Y</option></select></div><div><label>Commanded (mm)</label><input id="ccmd" value="10"></div><div><label>Measured (mm)</label><input id="cmeas" value=""></div></div>
+  <div class="row"><button id="cjog">Jog this axis by the commanded mm</button><button id="cfix">Correct</button></div></details>
  <div class="row"><div><label>Go to strain (%)</label><input id="ge" value="0"></div><button id="sgo">Go</button><button id="sunl" style="flex:0 0 auto">Unlock</button></div>
  <div class="note">L0 is the length of sample between the two grips when it is flat and not stretched. Measure it with a ruler after mounting; the strain is only as right as this number. Check with a small "Apart" that both grips move outward.</div>
 </div>
@@ -96,6 +100,7 @@ document.querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>{const[a,d]=b.dat
 $('szero').onclick=async()=>{await post('/api/stage/config',scfg());post('/api/stage/zero')};
 $('sgo').onclick=async()=>{await post('/api/stage/config',scfg());post('/api/stage/goto',{e:$('ge').value})};
 $('sunl').onclick=()=>post('/api/stage/unlock');
+$('cjog').onclick=()=>post('/api/stage/jog',{axis:$('cax').value,dir:$('cax').value==='X'?+$('sx').value:+$('sy').value,step:$('ccmd').value});$('cfix').onclick=()=>post('/api/stage/calib',{axis:$('cax').value,commanded:$('ccmd').value,measured:$('cmeas').value});
 $('mode').onchange=()=>{const I=$('mode').value==='I';$('llev').textContent=I?'Current (A)':'Voltage (V)';$('llim').textContent=I?'Voltage limit (V)':'Current limit (A)';$('lev').value=I?'1e-3':'0.1';$('lim').value=I?'2':'0.01'};
 $('mcon').onclick=()=>post('/api/smu/connect',mcfg());$('msim').onclick=()=>post('/api/smu/connect',Object.assign(mcfg(),{simulate:true}));$('mdis').onclick=()=>post('/api/smu/disconnect');
 $('mapp').onclick=()=>post('/api/smu/config',mcfg());$('mout').onclick=()=>post('/api/smu/output',{on:!(S&&S.smu.on)});$('mread').onclick=()=>post('/api/smu/read');
@@ -136,7 +141,7 @@ function draw(){if(!S)return;const win=+$('win').value,tmax=rows.length?rows[row
 async function tick(){try{const j=await (await fetch('/api/state?since='+next)).json();
   if(j.rec.out!==outDir){outDir=j.rec.out;if(next>j.rec.n){rows=[];next=0;setTimeout(tick,100);return}}
   if(j.rows.length){if(next===0)rows=[];rows.push(...j.rows);if(rows.length>60000)rows=rows.filter((_,i)=>i%2===0||i>rows.length-5000)}next=j.next;S=j;
-  const s=j.stage,m=j.smu;if(!cfgLoaded&&s.connected){const c=s.cfg;$('L0').value=c.L0;$('feed').value=c.feed;$('smax').value=c.max_strain;$('sx').value=c.sx;$('sy').value=c.sy;cfgLoaded=true;geo()}$('sst').textContent=s.connected?(s.moving?'moving':s.state)+(s.sim?' (simulated)':''):'not connected';
+  const s=j.stage,m=j.smu;if(!cfgLoaded&&s.connected){const c=s.cfg;$('L0').value=c.L0;$('feed').value=c.feed;$('smax').value=c.max_strain;$('sx').value=c.sx;$('sy').value=c.sy;cfgLoaded=true;geo()}$('spm').textContent=s.connected&&s.gs&&s.gs['100']?`X ${(+s.gs['100']).toFixed(2)} · Y ${(+s.gs['101']).toFixed(2)} steps/mm`:'';$('sst').textContent=s.connected?(s.moving?'moving':s.state)+(s.sim?' (simulated)':''):'not connected';
   $('mst').textContent=m.connected?(m.sim?'simulated':m.idn.split(',').slice(0,2).join(' '))+(m.on?' · output ON':' · output off'):'not connected';$('mout').textContent=m.on?'Output off':'Output on';
   $('rst').textContent=j.rec.on?`recording · ${j.rec.n} readings`:'off';$('rout').textContent=j.rec.out?'folder: '+j.rec.out:'';
   $('bE').textContent=s.connected?(s.strain==null?'set zero':s.strain.toFixed(3)):'–';$('bXY').textContent=s.connected?s.pos[0].toFixed(3)+' / '+s.pos[1].toFixed(3):'–';
