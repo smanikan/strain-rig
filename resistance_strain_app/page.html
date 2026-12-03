@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Resistance under strain</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#16181d;--mut:#5d6470;--line:#d9dce2;--acc:#0b63c5;--go:#0b7a43;--bad:#b3261e;--s1:#0072B2;--s2:#D55E00;--s3:#3a3f47;--grid:#e6e8ec}
+@media (prefers-color-scheme:dark){:root{--bg:#14161a;--card:#1d2026;--ink:#e9ebef;--mut:#9aa1ad;--line:#343944;--acc:#6aa9f5;--go:#4cc38a;--bad:#f2857c;--s1:#56B4E9;--s2:#E69F00;--s3:#cfd3da;--grid:#2a2e37}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,Segoe UI,Arial,sans-serif}
+header{padding:10px 16px;display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}h1{font-size:18px;margin:0}
+#big{display:flex;gap:22px;flex-wrap:wrap;margin-left:auto}#big div{text-align:right}#big b{display:block;font-size:20px;font-variant-numeric:tabular-nums}#big span{color:var(--mut);font-size:12px}
+main{display:grid;grid-template-columns:minmax(330px,400px) 1fr;gap:12px;padding:0 16px 16px}@media (max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+h2{font-size:14px;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center}h2 small{font-weight:400;color:var(--mut)}
+label{display:block;font-size:12px;color:var(--mut);margin-bottom:2px}input,select,button{font:inherit;color:inherit}
+input,select{width:100%;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:transparent}
+.row{display:flex;gap:8px;margin-bottom:8px;align-items:flex-end}.row>div{flex:1;min-width:0}
+button{padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:transparent;cursor:pointer;flex:1}button:hover{border-color:var(--acc)}
+button.go{background:var(--go);border-color:var(--go);color:#fff}button.stop{background:var(--bad);border-color:var(--bad);color:#fff}button.acc{border-color:var(--acc);color:var(--acc)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-variant-numeric:tabular-nums;margin:6px 0}.kv span{color:var(--mut)}
+.note{font-size:12px;color:var(--mut);margin-top:4px;overflow-wrap:anywhere}.chk{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--ink)}.chk input{width:auto}
+#err{display:none;background:var(--bad);color:#fff;padding:8px 12px;border-radius:8px;margin:0 16px 10px;cursor:pointer}
+#geo{font-size:13px;padding:6px 8px;border:1px dashed var(--line);border-radius:6px;margin-bottom:8px}
+canvas{width:100%;display:block}#log{font:12px/1.35 ui-monospace,Consolas,monospace;max-height:170px;overflow:auto;white-space:pre-wrap;color:var(--mut)}
+.tabs{display:flex;gap:6px;margin-bottom:8px}.tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}td,th{padding:2px 6px;text-align:right;border-bottom:1px solid var(--line)}
+</style></head><body>
+<header><h1>Resistance under strain</h1><span id="ptext" style="color:var(--mut)"></span>
+<div id="big"><div><b id="bR">–</b><span>R (Ω)</span></div><div><b id="bD">–</b><span>ΔR/R0 (%)</span></div><div><b id="bE">–</b><span>strain (%)</span></div><div><b id="bXY">–</b><span>X / Y (mm)</span></div></div></header>
+<div id="err" title="click to dismiss"></div>
+<main><div>
+<div class="card"><h2>1 · Strain stage <small id="sst">not connected</small></h2>
+ <div class="row"><div><label>Serial port</label><select id="sport"></select></div><button id="sref" style="flex:0 0 auto">↻</button></div>
+ <div class="row"><button id="scon" class="acc">Connect</button><button id="ssim">Simulate</button><button id="sdis">Disconnect</button></div>
+ <div class="row"><div><label>Free length L0 (mm)</label><input id="L0" value="20"></div><div><label>Speed (mm/min)</label><input id="feed" value="60"></div><div><label>Strain limit (%)</label><input id="smax" value="60"></div></div>
+ <div class="row"><div><label>X opens toward</label><select id="sx"><option value="-1">− (negative)</option><option value="1">+ (positive)</option></select></div><div><label>Y opens toward</label><select id="sy"><option value="1">+ (positive)</option><option value="-1">− (negative)</option></select></div></div>
+ <div id="geo"></div>
+ <div class="row"><div><label>Jog step (mm)</label><input id="jst" value="0.5"></div><button data-j="S,1">Apart</button><button data-j="R,1">Together</button></div>
+ <div class="row"><button data-j="X,-1">X −</button><button data-j="X,1">X +</button><button data-j="Y,-1">Y −</button><button data-j="Y,1">Y +</button></div>
+ <div class="row"><button id="szero" class="go">Set zero strain here (X 0, Y 0)</button></div>
+ <div class="row"><div><label>Go to strain (%)</label><input id="ge" value="0"></div><button id="sgo">Go</button><button id="sunl" style="flex:0 0 auto">Unlock</button></div>
+ <div class="note">L0 is the length of sample between the two grips when it is flat and not stretched. Measure it with a ruler after mounting; the strain is only as right as this number. Check with a small "Apart" that both grips move outward.</div>
+</div>
+<div class="card"><h2>2 · Keithley 2450 <small id="mst">not connected</small></h2>
+ <div class="row"><div><label>VISA resource</label><input id="res" list="reslist" placeholder="USB0::0x05E6::0x2450::…::INSTR"><datalist id="reslist"></datalist></div></div>
+ <div class="row"><div><label>Mode</label><select id="mode"><option value="I">source current, measure voltage</option><option value="V">source voltage, measure current</option></select></div></div>
+ <div class="row"><div><label id="llev">Current (A)</label><input id="lev" value="1e-3"></div><div><label id="llim">Voltage limit (V)</label><input id="lim" value="2"></div><div><label>NPLC</label><input id="nplc" value="1"></div></div>
+ <div class="row"><label class="chk"><input type="checkbox" id="fw" checked> 4-wire (sense terminals)</label></div>
+ <div class="row"><button id="mcon" class="acc">Connect</button><button id="msim">Simulate</button><button id="mdis">Disconnect</button></div>
+ <div class="row"><button id="mapp">Apply settings</button><button id="mout">Output on</button><button id="mread">Read once</button></div>
+ <div class="note">The 2450 must use the SCPI command set (MENU › System › Settings › Command Set). Keep the current low enough that the line does not heat: check that R does not change when you halve the current.</div>
+</div>
+<div class="card"><h2>3 · Recording <small id="rst">off</small></h2>
+ <div class="row"><div><label>Run name</label><input id="rname" value="line1"></div><div><label>Interval (s)</label><input id="rint" value="0.2"></div></div>
+ <div class="row"><button id="rstart" class="go">Start recording</button><button id="rstop">Stop and save</button></div>
+ <div class="row"><div><label>R0: mean of N readings</label><input id="r0n" value="10"></div><button id="r0">Take R0 now</button></div>
+ <div class="note" id="rout"></div>
+</div>
+<div class="card"><h2>4 · Program</h2>
+ <div class="tabs"><button class="on" data-t="cyc">Cycling</button><button data-t="stp">Steps</button></div>
+ <div id="tcyc">
+  <div class="row"><div><label>Low (%)</label><input id="clo" value="0"></div><div><label>High (%)</label><input id="chi" value="20"></div><div><label>Cycles</label><input id="cn" value="100"></div></div>
+  <div class="row"><div><label>Rate (%/s)</label><input id="crate" value="2"></div><div><label>Pause at ends (s)</label><input id="cpause" value="0"></div><div><label>Block (cycles)</label><input id="cblk" value="50"></div></div>
+  <div class="note" id="cder"></div>
+  <div class="row" style="margin-top:8px"><button id="crun" class="go">Run cycling</button></div>
+ </div>
+ <div id="tstp" style="display:none">
+  <div class="row"><div><label>From (%)</label><input id="plo" value="0"></div><div><label>To (%)</label><input id="phi" value="40"></div><div><label>Step (%)</label><input id="pde" value="5"></div></div>
+  <div class="row"><div><label>Settle (s)</label><input id="pset" value="5"></div><div><label>Read for (s)</label><input id="phold" value="5"></div><div><label>Repeats</label><input id="prep" value="1"></div></div>
+  <div class="row"><label class="chk"><input type="checkbox" id="pback" checked> and back down through the same steps</label></div>
+  <div class="row"><button id="prun" class="go">Run steps</button></div>
+ </div>
+ <div class="row"><label class="chk"><input type="checkbox" id="pz" checked> back to zero strain at the end</label><label class="chk"><input type="checkbox" id="pst"> stop recording at the end</label></div>
+ <div class="row"><button id="abort" class="stop">ABORT (stop motion)</button></div>
+</div>
+</div><div>
+<div class="card"><h2>Strain against time <small id="c1cap"></small></h2><canvas id="c1" height="150"></canvas></div>
+<div class="card"><h2>Resistance against time <small id="c2cap"></small></h2><canvas id="c2" height="190"></canvas></div>
+<div class="card"><h2>ΔR/R0 against strain <small id="c3cap"></small></h2><canvas id="c3" height="260"></canvas>
+ <div class="row" style="margin-top:6px"><div><label>Show</label><select id="win"><option value="0">whole run</option><option value="60">last 60 s</option><option value="300">last 5 min</option><option value="1800">last 30 min</option></select></div><div><label>Loops in the lower plot</label><select id="lastc"><option value="0">all readings</option><option value="5">last 5 cycles</option><option value="1">last cycle</option></select></div></div></div>
+<div class="card"><h2>Steps <small>mean over each reading time</small></h2><div id="steps" class="note">no steps yet</div></div>
+<div class="card"><h2>Log</h2><div id="log"></div></div>
+</div></main>
+<script>
+const $=id=>document.getElementById(id);let rows=[],next=0,S=null,outDir=null,cfgLoaded=false;
+async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});const j=await r.json();if(j.err)showErr(j.err);return j}
+function showErr(e){const d=$('err');d.textContent=e;d.style.display=e?'block':'none'}
+$('err').onclick=()=>{showErr('');post('/api/clear_error')};
+async function ports(){const j=await (await fetch('/api/ports')).json();$('sport').innerHTML=j.serial.map(p=>`<option value="${p.port}">${p.port} – ${p.desc}</option>`).join('')||'<option value="">no serial port found</option>';$('reslist').innerHTML=j.visa.map(v=>`<option value="${v}">`).join('');if(!$('res').value){const k=j.visa.find(v=>/2450|05E6/i.test(v));if(k)$('res').value=k}}
+$('sref').onclick=ports;ports();
+const scfg=()=>({L0:$('L0').value,feed:$('feed').value,max_strain:$('smax').value,sx:$('sx').value,sy:$('sy').value});
+const mcfg=()=>({resource:$('res').value,mode:$('mode').value,level:$('lev').value,limit:$('lim').value,nplc:$('nplc').value,four_wire:$('fw').checked});
+['L0','feed','smax','sx','sy'].forEach(id=>$(id).addEventListener('change',()=>{post('/api/stage/config',scfg());geo()}));
+$('scon').onclick=async()=>{cfgLoaded=true;await post('/api/stage/connect',{port:$('sport').value});post('/api/stage/config',scfg())};
+$('ssim').onclick=async()=>{cfgLoaded=true;await post('/api/stage/connect',{simulate:true});post('/api/stage/config',scfg())};
+$('sdis').onclick=()=>post('/api/stage/disconnect');
+document.querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>{const[a,d]=b.dataset.j.split(',');post('/api/stage/jog',{axis:a,dir:+d,step:$('jst').value})});
+$('szero').onclick=async()=>{await post('/api/stage/config',scfg());post('/api/stage/zero')};
+$('sgo').onclick=async()=>{await post('/api/stage/config',scfg());post('/api/stage/goto',{e:$('ge').value})};
+$('sunl').onclick=()=>post('/api/stage/unlock');
+$('mode').onchange=()=>{const I=$('mode').value==='I';$('llev').textContent=I?'Current (A)':'Voltage (V)';$('llim').textContent=I?'Voltage limit (V)':'Current limit (A)';$('lev').value=I?'1e-3':'0.1';$('lim').value=I?'2':'0.01'};
+$('mcon').onclick=()=>post('/api/smu/connect',mcfg());$('msim').onclick=()=>post('/api/smu/connect',Object.assign(mcfg(),{simulate:true}));$('mdis').onclick=()=>post('/api/smu/disconnect');
+$('mapp').onclick=()=>post('/api/smu/config',mcfg());$('mout').onclick=()=>post('/api/smu/output',{on:!(S&&S.smu.on)});$('mread').onclick=()=>post('/api/smu/read');
+$('rstart').onclick=async()=>{rows=[];next=0;await post('/api/rec/start',{name:$('rname').value,interval:$('rint').value})};
+$('rstop').onclick=()=>post('/api/rec/stop');$('r0').onclick=()=>post('/api/r0',{n:$('r0n').value});
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));$('tcyc').style.display=b.dataset.t==='cyc'?'':'none';$('tstp').style.display=b.dataset.t==='stp'?'':'none'});
+const endopt=()=>({back_to_zero:$('pz').checked,stop_after:$('pst').checked});
+$('crun').onclick=async()=>{await post('/api/stage/config',scfg());post('/api/prog/cycling',Object.assign({lo:$('clo').value,hi:$('chi').value,cycles:$('cn').value,rate:$('crate').value,pause:$('cpause').value,block:$('cblk').value},endopt()))};
+$('prun').onclick=async()=>{await post('/api/stage/config',scfg());post('/api/prog/steps',Object.assign({lo:$('plo').value,hi:$('phi').value,step:$('pde').value,settle:$('pset').value,hold:$('phold').value,repeats:$('prep').value,and_back:$('pback').checked},endopt()))};
+$('abort').onclick=()=>post('/api/prog/abort');
+function geo(){const L0=+$('L0').value,lo=+$('clo').value,hi=+$('chi').value,n=+$('cn').value,r=+$('crate').value,pa=+$('cpause').value||0;
+ $('geo').innerHTML=`With L0 = <b>${L0} mm</b>: 10 % strain = <b>${(0.1*L0).toFixed(3)} mm</b> longer, each grip moves <b>${(0.05*L0).toFixed(3)} mm</b>.`;
+ if(r>0&&hi!==lo){const tl=Math.abs(hi-lo)/r,T=2*tl+2*pa,v=Math.abs(hi-lo)/100*L0/2/tl*60;$('cder').innerHTML=`${lo} % ↔ ${hi} % = sample ${(L0*(1+lo/100)).toFixed(2)} ↔ ${(L0*(1+hi/100)).toFixed(2)} mm long; each grip travels ${(Math.abs(hi-lo)/100*L0/2).toFixed(3)} mm at ${v.toFixed(1)} mm/min; one cycle ${T.toFixed(1)} s; ${n} cycles ≈ <b>${n*T<5400?(n*T/60).toFixed(1)+' min':(n*T/3600).toFixed(1)+' h'}</b>`}else $('cder').textContent=''}
+['clo','chi','cn','crate','cpause'].forEach(id=>$(id).addEventListener('input',geo));$('L0').addEventListener('input',geo);geo();
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function nice(a,b,n){if(!(b>a)){const p=Math.abs(a)*0.01||1;a-=p;b+=p}const raw=(b-a)/n,m=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/m,st=(f<1.5?1:f<3?2:f<7?5:10)*m;const t=[];for(let v=Math.ceil(a/st)*st;v<=b+1e-9*st;v+=st)t.push(Math.abs(v)<st*1e-9?0:v);return{t,st}}
+function fmt(v,st){const d=Math.max(0,Math.min(6,-Math.floor(Math.log10(st)+1e-9)));return v.toFixed(d)}
+function plot(cv,xs,ys,o){const dpr=devicePixelRatio||1,W=cv.clientWidth,Hh=+cv.getAttribute('height');cv.width=W*dpr;cv.height=Hh*dpr;cv.style.height=Hh+'px';const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,Hh);
+ const L=64,Rm=12,T=8,B=34,w=W-L-Rm,h=Hh-T-B;g.font='12px system-ui,Arial';g.fillStyle=css('--mut');
+ const ok=[];for(let i=0;i<xs.length;i++)if(xs[i]!=null&&ys[i]!=null&&isFinite(xs[i])&&isFinite(ys[i]))ok.push(i);
+ if(ok.length<2){g.textAlign='center';g.fillText(o.empty||'no data yet',L+w/2,T+h/2);return}
+ let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;for(const i of ok){x0=Math.min(x0,xs[i]);x1=Math.max(x1,xs[i]);y0=Math.min(y0,ys[i]);y1=Math.max(y1,ys[i])}
+ if(x1===x0){x0-=1;x1+=1}let py=(y1-y0)*0.06||Math.abs(y0)*0.002||1;y0-=py;y1+=py;
+ const X=v=>L+(v-x0)/(x1-x0)*w,Y=v=>T+h-(v-y0)/(y1-y0)*h,tx=nice(x0,x1,7),ty=nice(y0,y1,5);
+ g.strokeStyle=css('--grid');g.lineWidth=1;g.beginPath();for(const v of tx.t){g.moveTo(X(v),T);g.lineTo(X(v),T+h)}for(const v of ty.t){g.moveTo(L,Y(v));g.lineTo(L+w,Y(v))}g.stroke();
+ g.textAlign='center';for(const v of tx.t)g.fillText(fmt(v,tx.st),X(v),T+h+15);g.textAlign='right';for(const v of ty.t)g.fillText(fmt(v,ty.st),L-6,Y(v)+4);
+ g.textAlign='center';g.fillText(o.xl,L+w/2,Hh-3);g.save();g.translate(12,T+h/2);g.rotate(-Math.PI/2);g.fillText(o.yl,0,0);g.restore();
+ g.strokeStyle=o.color;g.lineWidth=2;g.lineJoin='round';g.beginPath();let pen=false,prev=-2;const stp=Math.max(1,Math.floor(ok.length/4000));
+ for(let k=0;k<ok.length;k+=stp){const i=ok[k];if(!pen||(o.breaks&&i-prev>stp)){g.moveTo(X(xs[i]),Y(ys[i]));pen=true}else g.lineTo(X(xs[i]),Y(ys[i]));prev=i}g.stroke();
+ if(o.dot){const i=ok[ok.length-1];g.fillStyle=o.color;g.beginPath();g.arc(X(xs[i]),Y(ys[i]),4,0,7);g.fill()}}
+function draw(){if(!S)return;const win=+$('win').value,tmax=rows.length?rows[rows.length-1][0]:0,a=win?rows.filter(r=>r[0]>=tmax-win):rows;
+ const t=a.map(r=>r[0]),e=a.map(r=>r[1]),R=a.map(r=>r[2]);
+ plot($('c1'),t,e,{xl:'time (s)',yl:'strain (%)',color:css('--s1'),empty:'start a recording'});plot($('c2'),t,R,{xl:'time (s)',yl:'R (Ω)',color:css('--s2'),empty:'start a recording'});
+ let b=a;const lc=+$('lastc').value;if(lc){const cy=a.filter(r=>r[4]==='cycling'&&Number.isInteger(r[5]));if(cy.length){const cm=cy[cy.length-1][5];b=cy.filter(r=>r[5]>cm-lc)}}
+ const R0=S.R0;plot($('c3'),b.map(r=>r[1]),b.map(r=>R0?(r[2]/R0-1)*100:null),{xl:'strain (%)',yl:'ΔR/R0 (%)',color:css('--s3'),dot:true,empty:R0?'no data yet':'take R0 first (or start at zero strain)'});
+ $('c1cap').textContent=a.length?`${a.length} readings`:'';$('c3cap').textContent=R0?`R0 = ${R0.toPrecision(6)} Ω`:''}
+['win','lastc'].forEach(id=>$(id).onchange=draw);addEventListener('resize',draw);
+async function tick(){try{const j=await (await fetch('/api/state?since='+next)).json();
+  if(j.rec.out!==outDir){outDir=j.rec.out;if(next>j.rec.n){rows=[];next=0;setTimeout(tick,100);return}}
+  if(j.rows.length){if(next===0)rows=[];rows.push(...j.rows);if(rows.length>60000)rows=rows.filter((_,i)=>i%2===0||i>rows.length-5000)}next=j.next;S=j;
+  const s=j.stage,m=j.smu;if(!cfgLoaded&&s.connected){const c=s.cfg;$('L0').value=c.L0;$('feed').value=c.feed;$('smax').value=c.max_strain;$('sx').value=c.sx;$('sy').value=c.sy;cfgLoaded=true;geo()}$('sst').textContent=s.connected?(s.moving?'moving':s.state)+(s.sim?' (simulated)':''):'not connected';
+  $('mst').textContent=m.connected?(m.sim?'simulated':m.idn.split(',').slice(0,2).join(' '))+(m.on?' · output ON':' · output off'):'not connected';$('mout').textContent=m.on?'Output off':'Output on';
+  $('rst').textContent=j.rec.on?`recording · ${j.rec.n} readings`:'off';$('rout').textContent=j.rec.out?'folder: '+j.rec.out:'';
+  $('bE').textContent=s.connected?(s.strain==null?'set zero':s.strain.toFixed(3)):'–';$('bXY').textContent=s.connected?s.pos[0].toFixed(3)+' / '+s.pos[1].toFixed(3):'–';
+  const l=j.last;$('bR').textContent=l&&l.R!=null?l.R.toPrecision(6):'–';$('bD').textContent=l&&l.R!=null&&j.R0?((l.R/j.R0-1)*100).toFixed(3):'–';
+  $('ptext').textContent=j.prog.active?'▶ '+(j.phase.text||j.prog.kind):(j.prog.text||'');if(j.err)showErr(j.err);
+  $('log').textContent=j.logs.slice().reverse().join('\n');
+  $('steps').innerHTML=j.steps.length?'<table><tr><th>#</th><th>target %</th><th>strain %</th><th>R (Ω)</th><th>sd</th><th>ΔR/R0 %</th><th>n</th><th></th></tr>'+j.steps.map(q=>`<tr><td>${q.step}</td><td>${q.target}</td><td>${q.strain==null?'':q.strain.toFixed(3)}</td><td>${q.R.toPrecision(7)}</td><td>${q.sd.toPrecision(2)}</td><td>${j.R0?((q.R/j.R0-1)*100).toFixed(3):''}</td><td>${q.n}</td><td>${q.leg}</td></tr>`).join('')+'</table>':'no steps yet';
+  draw()}catch(ex){}setTimeout(tick,500)}
+tick();
+</script></body></html>

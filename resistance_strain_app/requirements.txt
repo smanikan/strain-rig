@@ -1,0 +1,4 @@
+pyserial>=3.5
+numpy>=1.24
+pyvisa>=1.12
+matplotlib>=3.6
