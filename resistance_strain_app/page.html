@@ -113,12 +113,12 @@ function geo(){const L0=+$('L0').value,lo=+$('clo').value,hi=+$('chi').value,n=+
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 function nice(a,b,n){if(!(b>a)){const p=Math.abs(a)*0.01||1;a-=p;b+=p}const raw=(b-a)/n,m=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/m,st=(f<1.5?1:f<3?2:f<7?5:10)*m;const t=[];for(let v=Math.ceil(a/st)*st;v<=b+1e-9*st;v+=st)t.push(Math.abs(v)<st*1e-9?0:v);return{t,st}}
 function fmt(v,st){const d=Math.max(0,Math.min(6,-Math.floor(Math.log10(st)+1e-9)));return v.toFixed(d)}
-function plot(cv,xs,ys,o){const dpr=devicePixelRatio||1,W=cv.clientWidth,Hh=+cv.getAttribute('height');cv.width=W*dpr;cv.height=Hh*dpr;cv.style.height=Hh+'px';const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,Hh);
+function plot(cv,xs,ys,o){const dpr=devicePixelRatio||1,W=cv.clientWidth,Hh=+(cv.dataset.h||(cv.dataset.h=cv.getAttribute('height')));if(!W)return;cv.width=Math.round(W*dpr);cv.height=Math.round(Hh*dpr);cv.style.height=Hh+'px';const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,Hh);
  const L=64,Rm=12,T=8,B=34,w=W-L-Rm,h=Hh-T-B;g.font='12px system-ui,Arial';g.fillStyle=css('--mut');
  const ok=[];for(let i=0;i<xs.length;i++)if(xs[i]!=null&&ys[i]!=null&&isFinite(xs[i])&&isFinite(ys[i]))ok.push(i);
  if(ok.length<2){g.textAlign='center';g.fillText(o.empty||'no data yet',L+w/2,T+h/2);return}
  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;for(const i of ok){x0=Math.min(x0,xs[i]);x1=Math.max(x1,xs[i]);y0=Math.min(y0,ys[i]);y1=Math.max(y1,ys[i])}
- if(x1===x0){x0-=1;x1+=1}let py=(y1-y0)*0.06||Math.abs(y0)*0.002||1;y0-=py;y1+=py;
+ if(x1===x0){x0-=1;x1+=1}const ms=o.minSpan?o.minSpan(y0,y1):0;if(y1-y0<ms){const c=(y0+y1)/2;y0=c-ms/2;y1=c+ms/2}let py=(y1-y0)*0.06||1;y0-=py;y1+=py;
  const X=v=>L+(v-x0)/(x1-x0)*w,Y=v=>T+h-(v-y0)/(y1-y0)*h,tx=nice(x0,x1,7),ty=nice(y0,y1,5);
  g.strokeStyle=css('--grid');g.lineWidth=1;g.beginPath();for(const v of tx.t){g.moveTo(X(v),T);g.lineTo(X(v),T+h)}for(const v of ty.t){g.moveTo(L,Y(v));g.lineTo(L+w,Y(v))}g.stroke();
  g.textAlign='center';for(const v of tx.t)g.fillText(fmt(v,tx.st),X(v),T+h+15);g.textAlign='right';for(const v of ty.t)g.fillText(fmt(v,ty.st),L-6,Y(v)+4);
@@ -128,9 +128,9 @@ function plot(cv,xs,ys,o){const dpr=devicePixelRatio||1,W=cv.clientWidth,Hh=+cv.
  if(o.dot){const i=ok[ok.length-1];g.fillStyle=o.color;g.beginPath();g.arc(X(xs[i]),Y(ys[i]),4,0,7);g.fill()}}
 function draw(){if(!S)return;const win=+$('win').value,tmax=rows.length?rows[rows.length-1][0]:0,a=win?rows.filter(r=>r[0]>=tmax-win):rows;
  const t=a.map(r=>r[0]),e=a.map(r=>r[1]),R=a.map(r=>r[2]);
- plot($('c1'),t,e,{xl:'time (s)',yl:'strain (%)',color:css('--s1'),empty:'start a recording'});plot($('c2'),t,R,{xl:'time (s)',yl:'R (Ω)',color:css('--s2'),empty:'start a recording'});
+ plot($('c1'),t,e,{xl:'time (s)',yl:'strain (%)',color:css('--s1'),empty:'start a recording',minSpan:()=>1});plot($('c2'),t,R,{xl:'time (s)',yl:'R (Ω)',color:css('--s2'),empty:'start a recording',minSpan:(a,b)=>Math.abs((a+b)/2)*0.005});
  let b=a;const lc=+$('lastc').value;if(lc){const cy=a.filter(r=>r[4]==='cycling'&&Number.isInteger(r[5]));if(cy.length){const cm=cy[cy.length-1][5];b=cy.filter(r=>r[5]>cm-lc)}}
- const R0=S.R0;plot($('c3'),b.map(r=>r[1]),b.map(r=>R0?(r[2]/R0-1)*100:null),{xl:'strain (%)',yl:'ΔR/R0 (%)',color:css('--s3'),dot:true,empty:R0?'no data yet':'take R0 first (or start at zero strain)'});
+ const R0=S.R0;plot($('c3'),b.map(r=>r[1]),b.map(r=>R0?(r[2]/R0-1)*100:null),{xl:'strain (%)',yl:'ΔR/R0 (%)',color:css('--s3'),dot:true,minSpan:()=>0.5,empty:R0?'no data yet':'take R0 first (or start at zero strain)'});
  $('c1cap').textContent=a.length?`${a.length} readings`:'';$('c3cap').textContent=R0?`R0 = ${R0.toPrecision(6)} Ω`:''}
 ['win','lastc'].forEach(id=>$(id).onchange=draw);addEventListener('resize',draw);
 async function tick(){try{const j=await (await fetch('/api/state?since='+next)).json();

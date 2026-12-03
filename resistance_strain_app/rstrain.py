@@ -576,7 +576,11 @@ class H(BaseHTTPRequestHandler):
         except AttributeError:
             self._json(dict(err="not connected"))
         except Exception as ex:
-            self._json(dict(err=f"{type(ex).__name__}: {ex}"))
+            msg = f"{type(ex).__name__}: {ex}"
+            if "Access is denied" in msg or "PermissionError" in msg:
+                msg = ("The serial port is already open in another program. Close the other strain app, the Arduino Serial Monitor, "
+                       "UGS or Candle (or end leftover python.exe in Task Manager), then connect again. [" + msg + "]")
+            self._json(dict(err=msg))
 
 
 def _safe(fn, *a):
