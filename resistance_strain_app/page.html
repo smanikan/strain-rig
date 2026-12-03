@@ -31,6 +31,7 @@ table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:ta
  <div class="row"><div><label>Serial port</label><select id="sport"></select></div><button id="sref" style="flex:0 0 auto">↻</button></div>
  <div class="row"><button id="scon" class="acc">Connect</button><button id="ssim">Simulate</button><button id="sdis">Disconnect</button></div>
  <div class="row"><div><label>Free length L0 (mm)</label><input id="L0" value="20"></div><div><label>Speed (mm/min)</label><input id="feed" value="60"></div><div><label>Strain limit (%)</label><input id="smax" value="60"></div></div>
+ <div class="row"><div><label>Real grip travel for 1 mm commanded (mm)</label><input id="scale" value="1"></div><div class="note" style="flex:2">1 if the controller is right. Set <b>10</b> if a 1 mm jog moves a grip 1 cm. Saved for next time; all lengths on this page stay in real mm.</div></div>
  <div class="row"><div><label>X opens toward</label><select id="sx"><option value="-1">− (negative)</option><option value="1">+ (positive)</option></select></div><div><label>Y opens toward</label><select id="sy"><option value="1">+ (positive)</option><option value="-1">− (negative)</option></select></div></div>
  <div id="geo"></div>
  <div class="row"><div><label>Jog step (mm)</label><input id="jst" value="0.5"></div><button data-j="S,1">Apart</button><button data-j="R,1">Together</button></div>
@@ -90,9 +91,9 @@ function showErr(e){const d=$('err');d.textContent=e;d.style.display=e?'block':'
 $('err').onclick=()=>{showErr('');post('/api/clear_error')};
 async function ports(){const j=await (await fetch('/api/ports')).json();$('sport').innerHTML=j.serial.map(p=>`<option value="${p.port}">${p.port} – ${p.desc}</option>`).join('')||'<option value="">no serial port found</option>';$('reslist').innerHTML=j.visa.map(v=>`<option value="${v}">`).join('');if(!$('res').value){const k=j.visa.find(v=>/2450|05E6/i.test(v));if(k)$('res').value=k}}
 $('sref').onclick=ports;ports();
-const scfg=()=>({L0:$('L0').value,feed:$('feed').value,max_strain:$('smax').value,sx:$('sx').value,sy:$('sy').value});
+const scfg=()=>({L0:$('L0').value,feed:$('feed').value,max_strain:$('smax').value,scale:$('scale').value,sx:$('sx').value,sy:$('sy').value});
 const mcfg=()=>({resource:$('res').value,mode:$('mode').value,level:$('lev').value,limit:$('lim').value,nplc:$('nplc').value,four_wire:$('fw').checked});
-['L0','feed','smax','sx','sy'].forEach(id=>$(id).addEventListener('change',()=>{post('/api/stage/config',scfg());geo()}));
+['L0','feed','smax','scale','sx','sy'].forEach(id=>$(id).addEventListener('change',()=>{post('/api/stage/config',scfg());geo()}));
 $('scon').onclick=async()=>{cfgLoaded=true;await post('/api/stage/connect',{port:$('sport').value});post('/api/stage/config',scfg())};
 $('ssim').onclick=async()=>{cfgLoaded=true;await post('/api/stage/connect',{simulate:true});post('/api/stage/config',scfg())};
 $('sdis').onclick=()=>post('/api/stage/disconnect');
@@ -141,7 +142,7 @@ function draw(){if(!S)return;const win=+$('win').value,tmax=rows.length?rows[row
 async function tick(){try{const j=await (await fetch('/api/state?since='+next)).json();
   if(j.rec.out!==outDir){outDir=j.rec.out;if(next>j.rec.n){rows=[];next=0;setTimeout(tick,100);return}}
   if(j.rows.length){if(next===0)rows=[];rows.push(...j.rows);if(rows.length>60000)rows=rows.filter((_,i)=>i%2===0||i>rows.length-5000)}next=j.next;S=j;
-  const s=j.stage,m=j.smu;if(!cfgLoaded&&s.connected){const c=s.cfg;$('L0').value=c.L0;$('feed').value=c.feed;$('smax').value=c.max_strain;$('sx').value=c.sx;$('sy').value=c.sy;cfgLoaded=true;geo()}$('spm').textContent=s.connected&&s.gs&&s.gs['100']?`X ${(+s.gs['100']).toFixed(2)} · Y ${(+s.gs['101']).toFixed(2)} steps/mm`:'';$('sst').textContent=s.connected?(s.moving?'moving':s.state)+(s.sim?' (simulated)':''):'not connected';
+  const s=j.stage,m=j.smu;if(!cfgLoaded){const c=s.cfg;$('scale').value=c.scale;$('L0').value=c.L0;$('feed').value=c.feed;$('smax').value=c.max_strain;$('sx').value=c.sx;$('sy').value=c.sy;cfgLoaded=true;geo()}$('spm').textContent=s.connected&&s.gs&&s.gs['100']?`X ${(+s.gs['100']).toFixed(2)} · Y ${(+s.gs['101']).toFixed(2)} steps/mm`:'';$('sst').textContent=s.connected?(s.moving?'moving':s.state)+(s.sim?' (simulated)':''):'not connected';
   $('mst').textContent=m.connected?(m.sim?'simulated':m.idn.split(',').slice(0,2).join(' '))+(m.on?' · output ON':' · output off'):'not connected';$('mout').textContent=m.on?'Output off':'Output on';
   $('rst').textContent=j.rec.on?`recording · ${j.rec.n} readings`:'off';$('rout').textContent=j.rec.out?'folder: '+j.rec.out:'';
   $('bE').textContent=s.connected?(s.strain==null?'set zero':s.strain.toFixed(3)):'–';$('bXY').textContent=s.connected?s.pos[0].toFixed(3)+' / '+s.pos[1].toFixed(3):'–';

@@ -16,6 +16,7 @@ from stage import Grbl, SimGrbl, StageError, list_ports
 from smu import K2450, SimSmu, SmuError, list_resources
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SETTINGS = os.path.join(HERE, "settings.json")
 GRBL_MIN_F = 1.0          # mm/min: GRBL 1.1 runs any slower feed at this rate
 COLS = ["t_s", "strain_pct", "x_mm", "y_mm", "R_ohm", "V_V", "I_A", "dR_R0_pct", "phase", "cycle", "target_pct"]
 
@@ -33,7 +34,22 @@ def fnum(v, d=None):
 class Stage:
     def __init__(self, log):
         self.log = log; self.dev = None; self.moving = False
-        self.cfg = dict(L0=20.0, feed=60.0, sx=-1.0, sy=1.0, zeroed=False, max_strain=60.0)
+        # scale: real travel of a grip in mm for 1 mm commanded.  1 if the steps/mm of the controller are right;
+        # 10 if a commanded 1 mm moves the grip 1 cm.  Everything typed and shown in the page is in real mm.
+        self.cfg = dict(L0=20.0, feed=60.0, sx=-1.0, sy=1.0, zeroed=False, max_strain=60.0, scale=1.0)
+        try:
+            saved = json.load(open(SETTINGS))
+            for k in ("L0", "feed", "sx", "sy", "max_strain", "scale"):
+                if isinstance(saved.get(k), (int, float)) and (k in ("sx", "sy") or saved[k] > 0):
+                    self.cfg[k] = float(saved[k])
+        except Exception:
+            pass
+
+    def save(self):
+        try:
+            json.dump({k: self.cfg[k] for k in ("L0", "feed", "sx", "sy", "max_strain", "scale")}, open(SETTINGS, "w"), indent=1)
+        except Exception:
+            pass
 
     def connect(self, port, simulate):
         self.close()
@@ -54,21 +70,21 @@ class Stage:
         c = self.cfg
         if not c["zeroed"] or not c["L0"]:
             return None
-        return (c["sx"] * x + c["sy"] * y) / c["L0"] * 100.0
+        return (c["sx"] * x + c["sy"] * y) * c["scale"] / c["L0"] * 100.0        # x, y: controller coordinates
 
     def xy(self, e):
         c = self.cfg; d = e / 100.0 * c["L0"]                 # total elongation in mm; each grip takes half
-        return c["sx"] * d / 2.0, c["sy"] * d / 2.0
+        return c["sx"] * d / 2.0 / c["scale"], c["sy"] * d / 2.0 / c["scale"]     # controller coordinates
 
     def at(self, t):
         if not self.dev:
             return None, None, None
         h = list(self.dev.hist)[-3000:]
         if len(h) < 2:
-            p = self.dev.pos; return self.strain_of(p[0], p[1]), p[0], p[1]
-        a = np.array(h)
+            p = self.dev.pos; k = self.cfg["scale"]; return self.strain_of(p[0], p[1]), p[0] * k, p[1] * k
+        a = np.array(h); k = self.cfg["scale"]
         x = float(np.interp(t, a[:, 0], a[:, 1])); y = float(np.interp(t, a[:, 0], a[:, 2]))
-        return self.strain_of(x, y), x, y
+        return self.strain_of(x, y), x * k, y * k                             # real mm
 
     def now(self):
         if not self.dev:
@@ -85,7 +101,7 @@ class Stage:
             raise StageError(f"{e:.2f} % exceeds the strain limit {c['max_strain']} %")
         x, y = self.xy(e); self.moving = True
         try:
-            self.dev.move_xy(x, y, feed or c["feed"], stop_evt)
+            self.dev.move_xy(x, y, (feed or c["feed"]) / c["scale"], stop_evt)
         finally:
             self.moving = False
 
@@ -93,7 +109,7 @@ class Stage:
         if not self.dev:
             return dict(connected=False, cfg=self.cfg)
         p = self.dev.pos; e = self.strain_of(p[0], p[1])
-        return dict(connected=True, state=self.dev.state, pos=[round(v, 4) for v in p], moving=self.moving,
+        return dict(connected=True, state=self.dev.state, pos=[round(v * self.cfg["scale"], 4) for v in p], moving=self.moving,
                     strain=None if e is None else round(e, 4), cfg=self.cfg, sim=isinstance(self.dev, SimGrbl),
                     gs={k: v for k, v in getattr(self.dev, "gs", {}).items() if k in (100, 101, 110, 111, 120, 121)})
 
@@ -389,9 +405,11 @@ class App:
         except StageError as ex:
             return str(ex)
         self._begin("cycling", dict(lo=lo, hi=hi, cycles=N, block=K, rate_pct_s=rate, pause_s=pause, feed_mm_min=F,
-                                    elongation_mm=dict(lo=lo / 100 * L0, hi=hi / 100 * L0), grip_xy_mm=dict(lo=[xa, ya], hi=[xb, yb])))
+                                    elongation_mm=dict(lo=lo / 100 * L0, hi=hi / 100 * L0), scale=st.cfg["scale"],
+                                    grip_xy_mm=dict(lo=[xa * st.cfg["scale"], ya * st.cfg["scale"]], hi=[xb * st.cfg["scale"], yb * st.cfg["scale"]])))
         self.log(f"cycling {lo:g} <-> {hi:g} % with L0 = {L0:g} mm: elongation {lo / 100 * L0:.3f} <-> {hi / 100 * L0:.3f} mm, "
-                 f"X {xa:.3f} <-> {xb:.3f} mm, Y {ya:.3f} <-> {yb:.3f} mm, {2 * tl + 2 * pause:.1f} s per cycle")
+                 f"X {xa * st.cfg['scale']:.3f} <-> {xb * st.cfg['scale']:.3f} mm, Y {ya * st.cfg['scale']:.3f} <-> {yb * st.cfg['scale']:.3f} mm"
+                 + (f" (commanded 1/{st.cfg['scale']:g} of that)" if st.cfg["scale"] != 1 else "") + f", {2 * tl + 2 * pause:.1f} s per cycle")
 
         def job():
             try:
@@ -490,13 +508,14 @@ class H(BaseHTTPRequestHandler):
             elif p == "/api/stage/disconnect":
                 e = "abort the program first" if APP.prog["active"] else (st.close() or "")
             elif p == "/api/stage/config":
-                for k in ("L0", "feed", "max_strain"):
+                for k in ("L0", "feed", "max_strain", "scale"):
                     v = fnum(body.get(k))
                     if v is not None and v > 0:
                         st.cfg[k] = v
                 for k in ("sx", "sy"):
                     if k in body:
                         st.cfg[k] = 1.0 if float(body[k]) >= 0 else -1.0
+                st.save()
                 e = ""
             elif p == "/api/stage/zero":
                 if APP.prog["active"]:
@@ -509,10 +528,10 @@ class H(BaseHTTPRequestHandler):
                 else:
                     step = fnum(body.get("step"), 0.1); sg = 1.0 if float(body.get("dir", 1)) >= 0 else -1.0; ax = body.get("axis", "X")
                     if ax in ("X", "Y"):
-                        st.dev.jog(ax, sg * step, st.cfg["feed"])
+                        st.dev.jog(ax, sg * step / st.cfg["scale"], st.cfg["feed"] / st.cfg["scale"])
                     else:                                         # both grips: apart (S) or together (R) by 'step' mm in total
                         q = st.dev.pos; k = 1.0 if ax == "S" else -1.0
-                        threading.Thread(target=st.dev.move_xy, args=(q[0] + k * st.cfg["sx"] * step / 2, q[1] + k * st.cfg["sy"] * step / 2, st.cfg["feed"]), daemon=True).start()
+                        threading.Thread(target=st.dev.move_xy, args=(q[0] + k * st.cfg["sx"] * step / 2 / st.cfg["scale"], q[1] + k * st.cfg["sy"] * step / 2 / st.cfg["scale"], st.cfg["feed"] / st.cfg["scale"]), daemon=True).start()
                     if st.cfg["zeroed"]:
                         APP.log("jogged after the zero was set: the strain shown includes this move")
                     e = ""
