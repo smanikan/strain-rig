@@ -533,8 +533,8 @@ class H(BaseHTTPRequestHandler):
                     e = "the steps/mm of this controller could not be read"
                 else:
                     old = st.dev.gs[n]; new = old * cmdd / meas
-                    if not 0.2 < new / old < 5:
-                        e = f"that would change steps/mm by a factor {new / old:.2f}: check the two numbers"
+                    if not 0.02 < new / old < 50:
+                        e = f"that would change steps/mm by a factor {new / old:.3f}: check the two numbers"
                     else:
                         st.dev.set_setting(n, new)
                         APP.log(f"{ax}: steps/mm ${n} changed from {old:.3f} to {new:.3f} (commanded {cmdd:g} mm, measured {meas:g} mm)"); e = ""
