@@ -1,7 +1,7 @@
 """stage.py -- GRBL strain stage (Arduino + CNC shield) over a serial port, plus a simulator.
 
 X and Y carry the two opposed grips.  Stretching moves both outward by the same amount at the same
-time (one G1 move with X and Y), so the middle of the sample -- where the SAW chip sits between the two
+time (one G1 move with X and Y), so the middle of the sample -- where the sample sits between the two
 reference antennas -- does not move.
 
 GRBL 1.1 protocol used:
@@ -207,7 +207,7 @@ class Grbl:
 
 class SimGrbl:
     """executes G1 moves at their feed (no acceleration), G4 dwells and jogs from a planner queue of 15
-    blocks, so the GUI, strain programs and rolling-tyre profiles can be tried without the rig"""
+    blocks, so the GUI, strain programs can be tried without the rig"""
     def __init__(self, log=print, **_):
         self.log = log
         self.state, self.pos, self.t_status = "Idle", [0.0, 0.0, 0.0], time.time()
