@@ -1,0 +1,670 @@
+<!doctype html><html><head><meta charset="utf-8"><title>SAW strain monitor</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+.ht{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:12px;margin-top:6px}.ht td,.ht th{border-bottom:1px solid var(--grid);padding:3px 7px;text-align:right}.ht th{color:var(--ink2);font-weight:600}.ht td:first-child,.ht th:first-child{text-align:left}.hy{color:var(--red);font-weight:600}
+:root{--bg:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--grid:#d9d8d4;--blue:#2a78d6;--red:#d6336c;--aqua:#1baf7a;--orange:#eb6834;--panel:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,"DejaVu Sans",sans-serif}
+header{display:flex;align-items:baseline;gap:16px;padding:12px 16px;border-bottom:1px solid var(--grid)}h1{font-size:17px;margin:0;font-weight:600}#status{color:var(--ink2)}
+h2{font-size:14px;margin:0 0 4px;font-weight:600}
+main{display:grid;grid-template-columns:330px 1fr;gap:12px;padding:12px 16px}@media(max-width:900px){main{grid-template-columns:1fr}}
+.left{display:grid;gap:12px;align-content:start}
+.card{background:var(--panel);border:1px solid var(--grid);border-radius:8px;padding:12px}label{display:block;font-size:12px;color:var(--ink2);margin-top:8px}
+input,select{width:100%;padding:6px 8px;border:1px solid var(--grid);border-radius:6px;font:inherit;background:#fff}
+button{padding:8px 12px;border:0;border-radius:6px;font:inherit;cursor:pointer;margin-top:10px;color:#fff;background:var(--ink2)}
+#start,.go{background:var(--blue)}#stop,.stopb{background:var(--red)}#mark{background:var(--orange)}.ref{background:var(--aqua)}
+button:disabled{opacity:.4;cursor:default}.row{display:flex;gap:8px}.row>*{flex:1}canvas{width:100%;height:240px;display:block}.big{display:grid;gap:12px;align-content:start}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:1200px){.two{grid-template-columns:1fr}}
+.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}@media(max-width:1400px){.three{grid-template-columns:1fr}}
+.kv{display:grid;grid-template-columns:auto auto;gap:2px 10px;margin-top:8px;font-variant-numeric:tabular-nums}.kv b{font-weight:600}.err{color:var(--red);margin-top:8px;white-space:pre-wrap}#files a{display:block;color:var(--blue);font-size:13px}
+.cap{font-size:13px;color:var(--ink2)}.preset{font-size:12px;color:var(--blue);cursor:pointer;text-decoration:underline;margin-right:10px}
+.note{font-size:12px;color:var(--ink2);margin-top:6px}.warn{color:var(--orange)}.jog{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}.jog button{margin-top:6px}
+.chk{display:flex;gap:6px;align-items:center}.chk input{width:auto}#preview{height:150px}
+.flash{outline:3px solid var(--orange);outline-offset:2px}.et{width:100%;border-collapse:collapse;font-size:12px}.et td{border-bottom:1px solid var(--grid);padding:3px 4px;vertical-align:middle}.et button{margin:0;padding:3px 8px;font-size:12px;white-space:nowrap}
+.sub{font-size:12px;font-weight:600;color:var(--ink);margin-top:10px;border-top:1px solid var(--grid);padding-top:6px}select[multiple]{height:110px}.feat{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}.feat label{margin-top:2px}
+.ph{color:var(--red)}
+#log{font:11px ui-monospace,Consolas,monospace;color:var(--ink2);white-space:pre-wrap;margin-top:8px;max-height:120px;overflow:auto}
+</style></head><body>
+<header><h1>SAW strain monitor — one chip, two readings</h1><span id="status">idle</span></header>
+<main>
+<div class="left">
+<div class="card" style="display:none">
+ <h2>Experiment plan</h2>
+ <table class="et" id="etab"></table>
+ <div class="note" id="ehint">“Set up” fills the settings for that experiment and shows which button starts it. Check the run name and device ID before starting.</div>
+ <div id="critbox" style="display:none"><div class="sub">Go / no-go threshold — fixed before the run, saved in meta.json at Start</div><div id="crit"></div></div>
+</div>
+<div class="card" id="mcard">
+ <h2>Measurement</h2>
+ <label>Run name</label><input id="name" value="strain1">
+ <label>Analyzer</label><select id="an"><option value="anritsu" selected>Anritsu VectorStar (VISA)</option><option value="nanovna">NanoVNA (serial)</option></select>
+ <div id="anrow"><label>VISA resource (VectorStar)</label><div class="row"><input id="visa" list="visas" placeholder="TCPIP0::192.168.0.10::inst0::INSTR"><datalist id="visas"></datalist><button id="vscan" style="flex:0 0 auto;margin-top:0">List</button></div>
+  <div class="note">The instrument's own calibration is used (calibrate over the bands, or rely on relative shifts). Hold + single trigger per sweep; more than 20001 points are swept in chunks.</div></div>
+ <div id="nanrow"><label>Serial port (NanoVNA)</label><div class="row"><select id="port"></select><button id="rescan" style="flex:0 0 auto;margin-top:0">Rescan</button></div></div>
+ <div id="simrow" style="display:none"><select id="simpreset"><option value=""></option></select><select id="mount"><option value=""></option><option value="face_down">face-down</option><option value="face_up">face-up</option></select><div id="simnote"></div><input id="taudie" value="20"></div>
+ <div class="row"><div><label>From (MHz)</label><input id="fmin" value="350"></div><div><label>To (MHz)</label><input id="fmax" value="500"></div><div><label>Points</label><input id="points" value="7501"></div></div>
+ <div><span class="preset" data-f="350,500,7501">full 350–500, 20 kHz</span><span class="preset" data-f="350,500,150001">full 350–500, 1 kHz</span><span class="preset" data-f="350,500,1501">full 350–500, 100 kHz (fast)</span><span class="preset" data-f="380,720,17001">survey 380–720</span><span class="preset" data-f="390,408,801">mode 1 390–408</span><span class="preset" data-f="427,434,801">mode 2 427–434</span><span class="preset" data-f="432,436,801">plan 432–436</span><span class="preset" data-f="686,690,801">plan 686–690</span></div>
+ <label class="chk"><input type="checkbox" id="full" checked> Always sweep the full span From–To (bands = fit windows inside it)</label>
+ <div class="note" id="fullnote"></div>
+ <label>Bands (MHz; fit windows: band 1 → f₁, band 2 → f₂; empty = whole span)</label><input id="bands" value="" placeholder="e.g. 430-436">
+ <label>Device command(s) at start (; separated, answer in the log)</label><input id="startcmd" placeholder="power 3">
+ <div class="row" id="segrow"><div><label>Points per sweep (NanoVNA max)</label><input id="seg" value="301"></div><div><label>Sweep wait (s)</label><input id="settle" placeholder="auto"></div></div>
+ <label>Measurement</label><select id="mode"><option value="wired" selected>Wired: SAW chip on port 1 by SMA (S11)</option><option value="s11">S11 only: reader / butterfly antenna on port 1</option><option value="link">Link: butterfly on port 1, reference antenna on port 2 (S11 + S21, gain)</option><option value="scatter">Tag scattering: two reference antennas, tag unwired (S21 − reference)</option></select>
+ <div class="row" id="linkrow"><div><label>Reference antenna gain (dBi)</label><input id="refgain" value="2.0"></div><div><label>Distance butterfly–reference (m)</label><input id="dist" value="0.5"></div></div>
+ <div id="refrow"><div class="row"><div><label>Reference sweeps averaged</label><input id="refn" value="5"></div></div>
+ <button id="ref" class="ref" style="width:100%">Take reference (tag removed)</button></div>
+ <div class="sub">Run info (saved in meta.json, used by Compare and MCR)</div>
+ <div class="row"><div><label>Experiment</label><input id="exp" placeholder="E1"></div><div><label>Device ID</label><input id="devid" placeholder="T1"></div></div>
+ <label>Configuration</label><input id="cfg" list="cfgs" placeholder="wired (SMA)"><datalist id="cfgs"><option>wired (SMA)</option><option>wireless, reader S11</option><option>wireless, link S21</option><option>wireless, reader S11, control (no chip)</option><option>wireless, reader on moving grip</option></datalist>
+ <label>Notes</label><input id="notes" placeholder="reader 10 mm above the tag">
+ <div class="sub">Resonance analysis</div>
+ <div class="row"><div><label>Resonance from</label><select id="rsrc"><option value="auto">auto (by mode)</option><option value="s11">S11</option><option value="s21">S21</option><option value="scatter">S21 − reference</option></select></div>
+  <div><label>Window from (MHz)</label><input id="rf1" placeholder="all"></div><div><label>to (MHz)</label><input id="rf2" placeholder="all"></div></div>
+ <div class="row"><div><label>Resonances</label><select id="npk"><option value="2">two (f₁ &lt; f₂)</option><option value="1">one</option></select></div>
+  <div><label>Average sweeps</label><input id="avg" value="1"></div><div><label>IF bandwidth (Hz)</label><input id="ifbw" value="1000" placeholder="device"></div></div>
+ <label>Fit</label><select id="fit"><option value="complex">complex single-pole + complex baseline (S11)</option><option value="lorentz">Lorentzian on the background-free |r|² (antenna, S21)</option></select>
+ <label class="chk"><input type="checkbox" id="gate"> Time gate (SAW ring-down only, antenna removed)</label>
+ <div class="row" id="gaterow"><div><label>Gate from (µs)</label><input id="gt1" value="0.6"></div><div><label>to (µs)</label><input id="gt2" value="6"></div></div>
+ <div class="note">Complex fit (default for S11): S = b₀ + b₁x + b₂x² + c / (1 + 2jQ(f − f₀)/f₀): centre f₀, loaded Q, dip depth, unloaded Q from the circle diameter (under-coupled). Lorentzian: a smooth complex parabola through the window edges is subtracted, Q from the half-power width. IF bandwidth is sent as <i>bandwidth &lt;Hz&gt;</i>; the log shows the device's answer (NanoVNA-F 1.x may not have it: use averaging).</div>
+ <label>Pause between sweeps (s)</label><input id="every" value="0">
+ <input type="checkbox" id="sim" style="display:none">
+ <div class="row"><button id="start">Start</button><button id="stop" disabled>Stop</button></div>
+ <label>Event note</label><div class="row"><input id="note" placeholder="tag moved 5 mm"><button id="mark" disabled style="flex:0 0 auto;margin-top:0">Mark</button></div>
+ <div class="kv" id="kv"></div><div class="err" id="err"></div>
+ <label>Files of this run</label><div id="files"></div>
+ <label>Saved runs (view without the device)</label><div class="row"><select id="runs"></select><button id="load" style="flex:0 0 auto;margin-top:0">Load</button></div>
+</div>
+
+<div class="card">
+ <h2>Strain stage (GRBL, X and Y grips opposed)</h2>
+ <div class="row"><select id="sport"></select><button id="sconn" class="go" style="flex:0 0 auto;margin-top:0">Connect</button></div>
+ <label class="chk"><input type="checkbox" id="ssim"> Simulated stage</label>
+ <div class="kv" id="skv"><span>state</span><b>not connected</b></div>
+ <div class="row"><div><label>Free length L0 (mm)</label><input id="L0" value="20"></div><div><label>Speed (mm/min)</label><input id="feed" value="60"></div></div>
+ <div class="row"><div><label>Real grip travel for 1 mm commanded (mm): 1, or 10 if a 1 mm jog moves 1 cm</label><input id="scale" value="1"></div></div>
+ <div class="row"><div><label>X grip outward</label><select id="sx"><option value="-1">−X</option><option value="1">+X</option></select></div>
+  <div><label>Y grip outward</label><select id="sy"><option value="1">+Y</option><option value="-1">−Y</option></select></div>
+  <div><label>Limit (%)</label><input id="smax" value="150"></div></div>
+ <div class="row"><button id="szero" class="go">Set zero strain here</button><button id="sunlock" style="flex:0 0 auto">Unlock</button><button id="shome" style="flex:0 0 auto">Home</button></div>
+ <label>Jog step (mm)</label><input id="jstep" value="0.1">
+ <div class="jog"><button data-a="X" data-d="-1">X −</button><button data-a="X" data-d="1">X +</button><button data-a="Y" data-d="-1">Y −</button><button data-a="Y" data-d="1">Y +</button>
+  <button data-a="R" data-d="1">Relax (both in)</button><button data-a="S" data-d="1" class="go">Stretch (both out)</button></div>
+ <div class="row"><div><label>Go to strain (%)</label><input id="sgo"></div><button id="sgob" class="go" style="flex:0 0 auto">Go</button></div>
+ <button id="sstop" class="stopb" style="width:100%;font-weight:700">STOP (feed hold + reset)</button>
+ <div class="note">Check with a small Stretch that both grips move apart. Strain = (X + Y opening) / L0; each grip moves half, so the tag stays between the antennas.</div>
+</div>
+
+<div class="card" id="pcard">
+ <h2>Strain program</h2>
+ <div class="row"><div><label>From (%)</label><input id="pa" value="0"></div><div><label>To (%)</label><input id="pb" value="10"></div><div><label>Step (%)</label><input id="ps" value="1"></div></div>
+ <label>or a list (%)</label><input id="plist" placeholder="0, 1, 2, 5, 10, 5, 0">
+ <div class="row"><div><label>Settle (s)</label><input id="pdw" value="5"></div><div><label>Sweeps per step</label><input id="pn" value="3"></div><div><label>Cycles</label><input id="pc" value="1"></div></div>
+ <label class="chk"><input type="checkbox" id="pun" checked> Unload back down step by step</label>
+ <label class="chk"><input type="checkbox" id="pz" checked> Return to 0 % at the end</label>
+ <label class="chk"><input type="checkbox" id="pst" checked> Stop measuring at the end</label>
+ <div class="row"><button id="prun" class="go">Run program</button><button id="pabort" class="stopb">Abort</button></div>
+ <div class="note">Sweeps run continuously; a sweep counts for a step only if it ran entirely after the settling time.</div>
+</div>
+
+<div class="card" id="tcard">
+ <h2>Temperature</h2>
+ <div class="row"><div><label>Source</label><select id="tmode"><option value="none">none</option><option value="manual">typed value</option><option value="app">camera of the VNA temperature app</option><option value="sim">simulated chuck (random heating rate)</option></select></div>
+  <div style="flex:0 0 90px"><label>Value (°C)</label><input id="tval"></div><button id="tset" style="flex:0 0 auto">Set</button></div>
+ <div id="tsim" style="display:none">
+  <div class="sub">Simulated chuck: drawn at random for every set-point step</div>
+  <div class="row"><div><label>Heating min (°C/min)</label><input id="th0" value="2"></div><div><label>Heating max</label><input id="th1" value="10"></div></div>
+  <div class="row"><div><label>Cooling min (°C/min)</label><input id="tc0" value="1"></div><div><label>Cooling max</label><input id="tc1" value="4"></div></div>
+  <div class="row"><div><label>Settling τ min (s)</label><input id="tt0" value="20"></div><div><label>τ max (s)</label><input id="tt1" value="90"></div></div>
+  <div class="row"><div><label>Overshoot max (°C)</label><input id="tov" value="1.5"></div><div><label>Noise σ (°C)</label><input id="tns" value="0.02"></div><div><label>Wander (°C)</label><input id="twd" value="0.05"></div></div>
+  <div class="note">Each step: full-power ramp at a random rate, then a damped approach with a random τ and overshoot (overshoot scaled down for steps under 10 °C). Equal min and max = no randomness. The simulated die follows the chuck with its own lag τ (Measurement card).</div>
+ </div>
+ <label>Temperature app status URL</label><input id="turl" value="http://127.0.0.1:8050/api/status">
+ <div class="kv" id="tkv"><span>temperature</span><b>—</b></div>
+ <div class="note">“Camera”: run the VNA temperature app (port 8050) with its camera reading the ERS display; this app takes every accepted reading (interpolated to each sweep, ignored when older than 60 s). Every sweep gets temp_C.</div>
+</div>
+
+<div class="card" id="scard">
+ <h2>Condition series</h2>
+ <div class="row"><div><label>Condition</label><input id="sname" value="distance_mm"></div><div style="flex:2"><label>Values (list)</label><input id="svals" value="5, 10, 20, 50, 100"></div></div>
+ <div class="row"><div style="flex:2"><label>At strains (%; blank: no move)</label><input id="sstr"></div><div><label>Settle (s)</label><input id="sset" value="30"></div><div><label>Sweeps</label><input id="snsw" value="10"></div></div>
+ <label>Next value when</label><select id="sadv"><option value="next">I press Next</option><option value="timer">a timer runs out</option><option value="temp">temperature reached and stable</option></select>
+ <div class="row"><div><label>Timer (s)</label><input id="swait" value="60"></div><div><label>Tolerance (± °C)</label><input id="stol" value="0.5"></div><div><label>Stable for (s)</label><input id="sstab" value="120"></div></div>
+ <div class="row"><button id="srun" class="go">Start series</button><button id="snext" style="flex:0 0 auto">Next</button><button id="sabort" class="stopb" style="flex:0 0 auto">Abort</button></div>
+ <div class="note">For each value: wait, then (at each strain of the list) settle and take the sweeps; all tagged cond / cond_value. Uses: reader distance (#5), temperature steps (#7), on-tyre states (#12).</div>
+</div>
+
+<div class="card" id="acard">
+ <h2>Strain-rate ramps</h2>
+ <div class="row"><div style="flex:2"><label>Rates (%/s)</label><input id="arates" value="0.1, 0.3, 1, 3, 10"></div><div><label>Low (%)</label><input id="alo" value="0"></div><div><label>High (%)</label><input id="ahi" value="30"></div></div>
+ <div class="row"><div><label>Ramps per rate</label><input id="arep" value="2"></div><div><label>Pause at low (s)</label><input id="apause" value="30"></div><div><label>Max strain change in one sweep (%)</label><input id="adelim" value="0.5"></div></div>
+ <div class="note" id="ader"></div>
+ <div class="row"><button id="arun" class="go">Start ramps</button><button id="aabort" class="stopb">Abort</button></div>
+ <div class="note">Each rate: lo → hi → lo at constant speed, sweeps running all the time (state “ramp”). A sweep is used only if the strain changed less than the limit while it ran, so the fastest rate this reader can test is about limit / sweep time.</div>
+</div>
+
+<div class="card" id="ccard">
+ <h2>Cycling (fatigue)</h2>
+ <div class="row"><div><label>Low (%)</label><input id="clo" value="0"></div><div><label>High (%)</label><input id="chi" value="40"></div><div><label>Cycles</label><input id="cn" value="1000"></div></div>
+ <div class="row"><div><label>Rate (%/s)</label><input id="crate" value="4"></div><div><label>Check every</label><input id="cev" value="50"></div><div><label>Settle (s)</label><input id="cset" value="30"></div><div><label>Sweeps</label><input id="cnsw" value="3"></div></div>
+ <div class="note" id="cder"></div>
+ <div class="row"><button id="crun" class="go">Start cycling</button><button id="cabort" class="stopb">Abort</button></div>
+ <div class="note">Cycles are streamed to GRBL in blocks; before cycle 1 and after every block the grips stop at low and high strain for a settled reading (zero drift and sensitivity vs cycles). Sweeps keep running during cycling (state “cycling”, cycle number).</div>
+</div>
+
+<div class="card" id="rcard">
+ <h2>Rolling tyre</h2>
+ <div class="row"><div><label>Speed (km/h)</label><input id="rv" value="50"></div><div><label>Tyre Ø (mm)</label><input id="rd" value="630"></div><div><label>Patch (mm)</label><input id="rl" value="150"></div></div>
+ <div class="row"><div><label>Inflation strain (%)</label><input id="rb" value="2"></div><div><label>Slow-down × (0 = auto)</label><input id="rsd" value="0"></div></div>
+ <div class="row"><div><label>Entry valley Δ%</label><input id="rv1" value="-0.3"></div><div><label>Patch peak Δ%</label><input id="rpk" value="0.8"></div><div><label>Exit valley Δ%</label><input id="rv2" value="-0.3"></div></div>
+ <div class="row"><div><label>Contact (% of turn)</label><input id="rcp" value="10"></div><div><label>Turn period (s)</label><input id="rt" value="20"></div><div><label>Turns</label><input id="rn" value="20"></div></div>
+ <div class="row"><div><label>Shape</label><select id="rshape"><option value="smooth">smooth (valley – peak – valley)</option><option value="lines">straight lines (7 points)</option><option value="custom">custom (paste a profile)</option></select></div>
+  <div style="flex:0 0 90px"><label>Points per turn</label><input id="rpts" value="80"></div></div>
+ <div id="rcustbox" style="display:none"><label>Profile: position in turn (0–1), strain change (%) per line</label>
+  <textarea id="rcust" rows="5" style="width:100%;font:12px ui-monospace,Consolas,monospace;border:1px solid var(--grid);border-radius:6px;padding:6px" placeholder="0.40, 0&#10;0.45, -0.3&#10;0.50, 0.8&#10;0.55, -0.3&#10;0.60, 0"></textarea></div>
+ <div class="row"><div><label>Pre-hold at inflation strain (s)</label><input id="rpre" value="0"></div><div><label>Slow-downs to run (list)</label><input id="rsds" placeholder="450, 200, 100, 50"></div></div>
+ <div class="row"><div><label>Validated max strain rate (%/s, from the ramps; 0 = none)</label><input id="rvr" value="0"></div></div>
+ <div class="note" id="rder"></div>
+ <canvas id="preview"></canvas>
+ <div class="note" id="rwarn"></div>
+ <div class="row"><button id="rrun" class="go">Start rolling</button><button id="rabort" class="stopb">Abort</button></div>
+</div>
+<div class="card"><h2>Program</h2><div class="note" id="ptext">—</div><button id="pnext" style="display:none">Next</button><div id="log"></div></div>
+</div>
+
+<div class="big">
+ <div class="card" id="gcard" style="display:none"><h2>Go / no-go: <span id="gexp">—</span></h2><div id="gng" class="note">Load or run an experiment of the plan.</div></div>
+ <div class="two">
+  <div class="card"><div class="cap">|S11| (dB) vs MHz, all sweeps, colour = time; −10 dB line</div><canvas id="c1"></canvas></div>
+  <div class="card"><div class="cap">latest sweep: R (red) and X (green) in Ω vs MHz</div><canvas id="c2"></canvas></div>
+ </div>
+ <div class="two" id="s21row" style="display:none">
+  <div class="card"><div class="cap" id="cap7">|S21| (dB) vs MHz, all sweeps</div><canvas id="c7"></canvas></div>
+  <div class="card"><div class="cap" id="cap8">tracked</div><canvas id="c8"></canvas></div>
+ </div>
+ <div class="card">
+  <div class="row" style="align-items:end"><div class="cap" style="flex:3">Strain response — quantity:</div>
+   <select id="qty" style="flex:2"><option value="22">resonance f₁ (MHz)</option><option value="25">resonance f₂ (MHz)</option><option value="23">Q₁ (loaded)</option><option value="26">Q₂ (loaded)</option><option value="35">Q₁ unloaded (wired)</option><option value="36">Q₂ unloaded (wired)</option><option value="24">level f₁ (dB)</option><option value="27">level f₂ (dB)</option><option value="28">gated resonance (MHz)</option><option value="31">ring-down Q (gate)</option><option value="30">gate level (dB)</option><option value="32">temperature (°C)</option><option value="9">scatter resonance (MHz)</option><option value="11">scatter Q</option><option value="10">scatter peak (dB)</option><option value="6">SAW notch on S11 (MHz)</option><option value="1">antenna dip (MHz)</option><option value="2">|S11| at dip (dB)</option><option value="3">R at dip (Ω)</option><option value="8">realised gain (dBi)</option></select></div>
+  <div class="three" style="margin-top:8px">
+   <div><div class="cap">vs strain: step means ±σ (load blue, unload red; cycle 1 solid, 2 dashed), loop shaded, H = largest unload − load</div><canvas id="c9"></canvas></div>
+   <div><div class="cap">vs time (min): quantity (blue), strain (orange, right axis), events</div><canvas id="c10"></canvas></div>
+   <div><div class="cap">rolling: vs position in the turn (patch at 0.5), colour = turn</div><canvas id="c11"></canvas></div>
+  </div>
+  <div class="kv" id="ekv"></div>
+  <div class="two" style="margin-top:10px">
+   <div><div class="row" style="align-items:end"><div class="cap" style="flex:2">Hysteresis (step means of the hold sweeps):</div>
+    <select id="hview" style="flex:2"><option value="resid">loop magnified: residual from the straight line</option><option value="diff">unload − load at the same strain (bars 3σ)</option></select>
+    <label class="chk" style="flex:1;margin:0"><input id="hdrift" type="checkbox">remove linear drift</label></div>
+    <canvas id="c12"></canvas></div>
+   <div><div class="cap">per cycle (cycle 1 solid, 2 dashed, 3 dotted; loop shaded)</div><div id="htab" class="note"></div></div>
+  </div>
+ </div>
+ <div class="card">
+  <div class="three">
+   <div><div class="cap">latest sweep, background removed: resonance level (dB) vs MHz (<span id="rsrcl">S11</span>), markers f₁ f₂</div><canvas id="c13"></canvas></div>
+   <div><div class="cap">time domain |h(t)| (dB) vs µs, gate shaded (tick “Time gate”)</div><canvas id="c14"></canvas></div>
+   <div><div class="cap">tracked: f₁ (blue), f₂ (green), gated (red) as shift from the first sweep (kHz) vs time (min); temperature (orange, right)</div><canvas id="c15"></canvas></div>
+  </div><div class="kv" id="rkv"></div>
+ </div>
+ <div class="card">
+  <div class="row" style="align-items:end"><div class="cap" style="flex:3" id="cap16">Series / cycling / rolling-rate results (quantity above)</div></div>
+  <div class="two" style="margin-top:6px"><div><canvas id="c16"></canvas></div><div id="xtab" class="note"></div></div>
+ </div>
+ <div class="card">
+  <h2>Compare runs (tag vs control, device to device, reader position)</h2>
+  <div class="row"><div style="flex:3"><label>Runs (Ctrl/Shift for several)</label><select id="cmpruns" multiple></select></div>
+   <div style="flex:2"><label>Quantity</label><select id="cmpq"><option value="f_r1_Hz">f₁</option><option value="f_r2_Hz">f₂</option><option value="f_gate_Hz">gated</option><option value="f_res_Hz">scatter resonance</option><option value="f_saw_Hz">SAW notch</option><option value="f_dip_Hz">antenna dip</option><option value="Q_r1">Q₁</option><option value="Q_r2">Q₂</option><option value="Q_ring">ring-down Q</option><option value="S21_dip_dB">|S21| at dip</option><option value="r1_dB">level f₁</option></select>
+    <button id="cmpgo" class="go" style="width:100%">Compare</button></div></div>
+  <div class="two" style="margin-top:8px"><div><div class="cap">step means: change from each run's lowest step vs strain (or condition value)</div><canvas id="c17"></canvas></div><div id="cmptab" class="note"></div></div>
+ </div>
+ <div class="card">
+  <h2>SVD + MCR-ALS: separate strain and temperature</h2>
+  <div class="row"><div><label>Calibration runs (strain and temperature known: the #6 grid)</label><select id="mcal" multiple></select></div>
+   <div><label>Runs to separate (free)</label><select id="mfree" multiple></select></div></div>
+  <div class="row"><div><label>Data</label><select id="mdata"><option value="features">features (recommended)</option><option value="spectra">spectra (exploring)</option></select></div>
+   <div><label>Rows</label><select id="mrows"><option value="hold">hold sweeps</option><option value="means">step means</option><option value="all">all sweeps</option></select></div>
+   <div><label>Components</label><input id="mk" value="auto"></div><div><label>Room T for runs without one (°C)</label><input id="mroom" placeholder="unknown"></div></div>
+  <div id="mfeat" class="feat"><label class="chk"><input type="checkbox" value="f_r1_Hz" checked>f₁</label><label class="chk"><input type="checkbox" value="f_r2_Hz" checked>f₂</label><label class="chk"><input type="checkbox" value="Q_r1">Q₁</label><label class="chk"><input type="checkbox" value="Q_r2">Q₂</label><label class="chk"><input type="checkbox" value="r1_dB">level f₁</label><label class="chk"><input type="checkbox" value="r2_dB">level f₂</label><label class="chk"><input type="checkbox" value="f_gate_Hz">gated f</label><label class="chk"><input type="checkbox" value="f_gate2_Hz">gated f (2nd)</label><label class="chk"><input type="checkbox" value="f_res_Hz">scatter f</label><label class="chk"><input type="checkbox" value="f_dip_Hz">antenna dip</label></div>
+  <div class="row" id="mspec" style="display:none"><div><label>Spectrum</label><select id="msrc"><option value="s11">|S11|</option><option value="s21">|S21|</option><option value="scatter">|S21 − reference|</option><option value="resid">background-free residual</option></select></div><div><label>from (MHz)</label><input id="mf1"></div><div><label>to (MHz)</label><input id="mf2"></div></div>
+  <div class="row"><div><label>Start from</label><select id="minit"><option value="purest">purest rows (SPA)</option><option value="svd">SPA on the rank-k SVD reconstruction</option></select></div>
+   <label class="chk" style="flex:1"><input type="checkbox" id="mden">SVD denoise to k components first</label><label class="chk" style="flex:1"><input type="checkbox" id="mnn" checked>C ≥ 0 (free runs only)</label></div>
+  <div class="row"><button id="mgo" class="go">Run SVD + MCR-ALS</button><button id="igo" class="go">2×2 inversion (calibration grid)</button>
+   <div style="flex:0 0 160px"><label>Inversion model</label><select id="imodel"><option value="linear">linear</option><option value="quadratic">quadratic (ε², T², εT)</option></select></div></div>
+  <div class="note">2×2 inversion: the calibration runs give the states (step means), the features chosen above (f₁ f₂) are fitted against strain and temperature, every state is also predicted by a fit without it (leave-one-state-out), and the free runs are inverted sweep by sweep.</div>
+  <div id="invbox" style="display:none">
+   <div class="three" style="margin-top:10px">
+    <div><div class="cap">ΔS maps: Δf₁ (left half) and Δf₂ (right half) over temperature (x) and strain (y), kHz</div><canvas id="c22"></canvas></div>
+    <div><div class="cap">shift mesh: Δf₂ vs Δf₁ (kHz); blue = constant temperature, red = constant strain</div><canvas id="c23"></canvas></div>
+    <div><div class="cap">recovered vs set: strain (blue) and temperature (red); filled = fit, open = left out</div><canvas id="c24"></canvas></div>
+   </div>
+   <div class="two"><div><div class="cap">free runs: recovered strain (blue) and stage strain (black), recovered T (red, right) vs time (min)</div><canvas id="c25"></canvas></div><div id="itab" class="note"></div></div>
+  </div>
+  <div class="three" style="margin-top:10px">
+   <div><div class="cap">SVD: % variance per component (bars), IND (line, log, right); ▲ = rank</div><canvas id="c18"></canvas></div>
+   <div><div class="cap">SVD scores 1–3 vs row (colour = component)</div><canvas id="c19"></canvas></div>
+   <div><div class="cap" id="cap20">MCR: predicted vs known (strain blue, ΔT red)</div><canvas id="c20"></canvas></div>
+  </div>
+  <div class="two"><div><div class="cap" id="cap21">MCR signatures S</div><canvas id="c21"></canvas></div><div id="mtab" class="note"></div></div>
+ </div>
+ <div class="two">
+  <div class="card"><div class="cap">Smith chart, latest sweep (marker = dip)</div><canvas id="c3"></canvas></div>
+  <div class="card"><div class="cap">map: MHz vs time (min), |S11| dB</div><canvas id="c4"></canvas></div>
+ </div>
+ <div class="two">
+  <div class="card"><div class="cap">tracked: antenna dip (blue) and SAW notch (green), MHz vs time (min)</div><canvas id="c5"></canvas></div>
+  <div class="card"><div class="cap">tracked: R at the dip (red, Ω) and |S11| at the dip (blue, dB) vs time (min)</div><canvas id="c6"></canvas></div>
+ </div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+var draw;
+let sweeps=[],track=[],events=[],since=0,running=false,meta={},viewing=null,trackRev=0,stageCfgLoaded=false;
+const C={t:0,fdip:1,s11:2,R:3,X:4,bw:5,fsaw:6,s21:7,gain:8,fres:9,peak:10,Q:11,e:12,xm:13,ym:14,state:15,step:16,target:17,leg:18,cyc:19,rev:20,rph:21,
+ f1:22,Q1:23,a1:24,f2:25,Q2:26,a2:27,fg:28,fg2:29,gdb:30,Qr:31,T:32,cond:33,cv:34,Q01:35,Q02:36,des:37};
+const FREQ=[1,6,9,22,25,28,29],UNIT={2:'dB',3:'Ω',8:'dBi',10:'dB',11:'',23:'',26:'',31:'',30:'dB',32:'°C',35:'',36:'',24:'dB',27:'dB',37:'%'};let lastGate=null,lastRes=null;
+document.querySelectorAll('.preset').forEach(e=>e.onclick=()=>{const [a,b,c]=e.dataset.f.split(',');$('fmin').value=a;$('fmax').value=b;$('points').value=c});
+function params(){return {name:$('name').value,port:$('port').value,fmin:+$('fmin').value*1e6,fmax:+$('fmax').value*1e6,points:$('points').value,every:$('every').value,simulate:false,analyzer:$('an').value,visa:$('visa').value,mount:$('mount').value,taudie:$('taudie').value,fit:$('fit').value,full:$('full').checked,mode:$('mode').value,ref_gain:$('refgain').value,distance:$('dist').value,seg:$('seg').value,settle:$('settle').value,refn:$('refn').value,exp:$('exp').value,device_id:$('devid').value,config:$('cfg').value,notes:$('notes').value,
+ rsrc:$('rsrc').value,rf1:$('rf1').value,rf2:$('rf2').value,npk:$('npk').value,avg:$('avg').value,ifbw:$('ifbw').value,gate:$('gate').checked,gt1:$('gt1').value,gt2:$('gt2').value,
+ bands:$('bands').value,startcmd:$('startcmd').value,crit:getCrit(),
+ back_to_zero:$('pz').checked,stop_after:$('pst').checked}}
+function modeUI(){const md=$('mode').value;$('linkrow').style.display=md==='link'?'flex':'none';$('refrow').style.display=md==='scatter'?'block':'none';$('s21row').style.display=(md==='s11'||md==='wired')?'none':'grid';
+ $('cap7').textContent=md==='scatter'?'|S21 − reference| (dB) vs MHz: the tag\'s scattered field, all sweeps':'|S21| (dB) vs MHz, all sweeps (link through the reference antenna)';
+ $('cap8').textContent=md==='scatter'?'tracked: scattering resonance (MHz, blue) and Q (red) vs time (min)':'tracked: butterfly realised gain at the dip (dBi) vs time (min)';
+ if(!$('qty').dataset.touched)$('qty').value='22'}
+$('mode').onchange=()=>{modeUI();draw()};modeUI();$('qty').onchange=()=>{$('qty').dataset.touched=1;draw()};$('hview').onchange=()=>drawStrain();$('hdrift').onchange=()=>drawStrain();
+async function post(u,b){const r=await fetch(u,{method:'POST',body:JSON.stringify(b||{})});return r.json()}
+function err(j){$('err').textContent=(j&&j.err)||''}
+$('ref').onclick=async()=>err(await post('/api/ref',params()));
+const SIMNOTE={};
+function bandsNow(one){return ''}
+function anUI(){const a=$('an').value;$('sim').checked=a==='sim';$('anrow').style.display=a==='anritsu'?'block':'none';$('nanrow').style.display=a==='nanovna'?'block':'none';
+ $('simrow').style.display=a==='sim'?'block':'none';$('segrow').style.display=a==='nanovna'?'flex':'none';$('simnote').innerHTML=SIMNOTE[$('simpreset').value]||''}
+function fullNote(){const n=+$('points').value||0,bw=+$('ifbw').value||1000,sp=(+$('fmax').value-+$('fmin').value)*1e3/Math.max(n-1,1);
+ $('fullnote').textContent=$('full').checked?`one sweep ${$('fmin').value}–${$('fmax').value} MHz, ${n} points = ${sp.toPrecision(3)} kHz step, ≈ ${(n*2.2e-3*1000/bw+0.05).toFixed(1)} s per sweep at ${bw} Hz IFBW (VectorStar)`:'one sweep per band'}
+['points','fmin','fmax','ifbw','full'].forEach(k=>$(k).addEventListener('input',fullNote));setInterval(fullNote,1000);
+function spreadP(){return {}}async function dieTab(){}
+$('an').onchange=()=>{anUI()};anUI();
+async function vscan(){try{const v=await (await fetch('/api/visa')).json();$('visas').innerHTML=v.map(x=>`<option value="${x}">`).join('');if(v.length&&!$('visa').value)$('visa').value=v.find(x=>/TCPIP|GPIB/.test(x))||v[0];$('err').textContent=v.length?'':'no VISA resources found (NI-VISA + pyvisa installed? instrument on the network?)'}catch(e){}}
+$('vscan').onclick=vscan;
+async function scan(){const ps=await (await fetch('/api/ports')).json();const o=ps.map(p=>`<option value="${p.device}">${p.device} — ${p.desc}</option>`).join('');
+ $('port').innerHTML='<option value="">auto</option>'+o;const cur=$('sport').value;$('sport').innerHTML=o||'<option value="">no ports</option>';if(cur)$('sport').value=cur}
+$('rescan').onclick=scan;
+$('start').onclick=async()=>{const j=await post('/api/start',params());err(j);if(!j.err){viewing=null;since=0;sweeps=[];track=[];events=[]}};
+$('stop').onclick=()=>post('/api/stop');
+$('mark').onclick=async()=>{const n=$('note').value.trim();if(!n)return;await post('/api/mark',{note:n});$('note').value=''};
+async function listRuns(){const names=await (await fetch('/api/runs')).json();const sel=$('runs');const cur=sel.value;sel.innerHTML=names.map(n=>`<option>${n}</option>`).join('');if(names.includes(cur))sel.value=cur}
+$('load').onclick=async()=>{const n=$('runs').value;if(!n)return;const j=await (await fetch('/api/load?name='+encodeURIComponent(n))).json();if(j.err){$('err').textContent=j.err;return}
+ viewing=n;sweeps=j.sweeps;track=j.track;events=j.events;meta=j.meta;lastGate=j.gate;lastRes=j.res;if(meta.mode)$('mode').value=meta.mode;modeUI();$('status').textContent=`viewing saved run ${n}: ${sweeps.length} sweeps`;files(n);draw()};
+function files(n){$('files').innerHTML=['track.csv','events.csv','meta.json','program.json','hysteresis.csv','series.csv','fatigue.csv','final.png'].map(f=>`<a href="/files/${n}/${f}" target="_blank">${f}</a>`).join('')+`<a href="/files/${n}/sweeps/" target="_blank">sweeps/</a>`}
+function fmtf(v){return v==null?'—':(v/1e6).toFixed(4)+' MHz'}
+
+// ---------------- stage, program, rolling
+function scfg(){return {scale:$('scale').value,L0:$('L0').value,feed:$('feed').value,sx:$('sx').value,sy:$('sy').value,max_strain:$('smax').value}}
+['scale','L0','feed','sx','sy','smax'].forEach(id=>$(id).addEventListener('change',()=>post('/api/stage/config',scfg())));
+$('sconn').onclick=async()=>{if($('sconn').textContent==='Disconnect'){err(await post('/api/stage/disconnect'));return}
+ $('sconn').disabled=true;const j=await post('/api/stage/connect',{port:$('sport').value,simulate:$('ssim').checked});err(j);await post('/api/stage/config',scfg());$('sconn').disabled=false;rollPreview()};
+$('szero').onclick=async()=>{await post('/api/stage/config',scfg());err(await post('/api/stage/zero'))};
+$('sunlock').onclick=()=>post('/api/stage/unlock');$('shome').onclick=()=>{if(confirm('Home the stage (moves to the limit switches)?'))post('/api/stage/home')};
+document.querySelectorAll('.jog button').forEach(b=>b.onclick=async()=>{await post('/api/stage/config',scfg());err(await post('/api/stage/jog',{axis:b.dataset.a,dir:+b.dataset.d,step:$('jstep').value}))});
+$('sgob').onclick=async()=>{await post('/api/stage/config',scfg());err(await post('/api/stage/goto',{strain:$('sgo').value}))};
+$('sstop').onclick=()=>post('/api/stage/stop');
+$('prun').onclick=async()=>{await post('/api/stage/config',scfg());const j=await post('/api/program',Object.assign(params(),{pstart:$('pa').value,pstop:$('pb').value,pstep:$('ps').value,list:$('plist').value,dwell:$('pdw').value,nsweeps:$('pn').value,cycles:$('pc').value,unload:$('pun').checked,back_to_zero:$('pz').checked,stop_after:$('pst').checked}));err(j);if(!j.err){viewing=null;since=0;sweeps=[];track=[]}};
+$('pabort').onclick=$('rabort').onclick=()=>post('/api/abort');
+function rparams(){return Object.assign(params(),{vrate:$('rvr').value,prehold:$('rpre').value,slowdowns:$('rsds').value,speed:$('rv').value,diameter:$('rd').value,patch:$('rl').value,slowdown:$('rsd').value,base:$('rb').value,valley_in:$('rv1').value,peak:$('rpk').value,valley_out:$('rv2').value,contact:$('rcp').value,period:$('rt').value,nrev:$('rn').value,shape:$('rshape').value,npts:$('rpts').value,custom:$('rcust').value,back_to_zero:$('pz').checked,stop_after:$('pst').checked})}
+async function rollPreview(){const j=await post('/api/roll/preview',rparams());if(j.err){$('rwarn').textContent=j.err;return}
+ const d=j.need.derived;$('rt').disabled=!!d;$('rcp').disabled=!!d;$('rt').value=+j.need.period.toPrecision(4);$('rcp').value=+j.need.contact.toPrecision(3);
+ $('rder').innerHTML=d?`Real tyre: turn <b>${(d.T_real*1e3).toFixed(1)} ms</b>, contact <b>${d.contact_real_ms.toFixed(2)} ms</b> (${d.frac_pct.toFixed(1)} % of ${d.circumference_m.toFixed(2)} m).<br>Rig: slowed <b>×${d.slowdown.toLocaleString()}</b>${d.limited_by&&!(+$('rsd').value)?' (set by the '+d.limited_by+')':''} → turn <b>${d.T_rig.toFixed(2)} s</b>, contact <b>${d.contact_rig_s.toFixed(2)} s</b>, fastest strain rate <b>${d.rate_rig.toPrecision(3)} %/s</b> (real tyre ${d.rate_real.toPrecision(3)} %/s).`:'No speed: period and contact % as typed.';
+ const lim=j.need.limits;$('rwarn').innerHTML=`needs ${j.need.v_mm_min.toFixed(1)} mm/min per grip`+(lim.rate?` (GRBL max ${lim.rate} mm/min, ${lim.accel} mm/s², ${lim.steps_mm} steps/mm)`:'')+(j.warn.length?'<br><span class="warn">⚠ '+j.warn.join('<br>⚠ ')+'</span>':'');
+ const T=j.need.period,t=[],e=[];for(let k=0;k<2;k++)j.t.forEach((x,i)=>{t.push(x+k*T);e.push(j.e[i])});
+ const [g,W,H]=setup($('preview'));const m={l:40,r:8,t:6,b:20};const [yl,yh]=ext(e);const [X,Y]=axes(g,W,H,m,0,2*T,yl,yh);line(g,X,Y,t,e,'#d6336c',1.6);dots(g,X,Y,t,e,'#d6336c',1.6);
+ $('rwarn').innerHTML=`${j.need.npts} points per turn; `+$('rwarn').innerHTML}
+['rv','rd','rl','rsd','rb','rv1','rpk','rv2','rcp','rt','rn','rpts','rcust','rvr'].forEach(id=>$(id).addEventListener('change',rollPreview));
+$('rshape').addEventListener('change',()=>{$('rcustbox').style.display=$('rshape').value==='custom'?'block':'none';['rv1','rpk','rv2'].forEach(id=>$(id).disabled=$('rshape').value==='custom');rollPreview()});
+$('rrun').onclick=async()=>{await post('/api/stage/config',scfg());const j=await post('/api/roll',rparams());err(j);if(!j.err){viewing=null;since=0;sweeps=[];track=[]}};
+function stageUI(s,prog){const on=s&&s.connected;$('sconn').textContent=on?'Disconnect':'Connect';
+ $('skv').innerHTML=on?`<span>state</span><b>${s.moving?'moving':s.state}${s.sim?' (sim)':''}</b><span>X / Y</span><b>${s.pos[0].toFixed(3)} / ${s.pos[1].toFixed(3)} mm</b><span>strain</span><b>${s.strain==null?'set zero':s.strain.toFixed(3)+' %'}</b>`:'<span>state</span><b>not connected</b>';
+ if(!stageCfgLoaded){const c=s.cfg;$('scale').value=c.scale;$('L0').value=c.L0;$('feed').value=c.feed;$('sx').value=c.sx;$('sy').value=c.sy;$('smax').value=c.max_strain;stageCfgLoaded=true}
+ const act=prog&&prog.active;$('prun').disabled=!on||act;$('rrun').disabled=!on||act;$('crun').disabled=!on||act;$('srun').disabled=act;$('sabort').disabled=!act;$('cabort').disabled=!act;
+ const wt=act&&prog.phase==='wait';$('pnext').style.display=wt?'block':'none';$('snext').disabled=!wt;$('pabort').disabled=!act;$('rabort').disabled=!act;$('ptext').textContent=(prog&&prog.text)||'—'}
+
+async function poll(){try{const j=await (await fetch('/api/data?since='+since)).json();running=j.running;const busy=j.busy;
+ $('start').disabled=running||busy;$('stop').disabled=!running;$('mark').disabled=!running;$('ref').disabled=running||busy;
+ $('ref').textContent=busy?'taking the reference …':(j.has_ref?'Take reference again (tag removed)':'Take reference (tag removed)');
+ stageUI(j.stage,j.prog);$('log').textContent=(j.log||[]).join('\n');
+ if(viewing&&!running){listRuns();setTimeout(poll,2500);return}
+ if(j.track_rev!==trackRev){trackRev=j.track_rev;if(since){since=0;sweeps=[];track=[];setTimeout(poll,50);return}}
+ if(j.gate)lastGate=j.gate;if(j.res)lastRes=j.res;tempUI(j.temp);
+ if(j.reset){sweeps=[];track=[];since=0}sweeps=sweeps.concat(j.sweeps);track=track.concat(j.track);since=j.n;events=j.events;meta=j.meta||{};
+ if(running&&meta.mode&&$('mode').value!==meta.mode){$('mode').value=meta.mode;modeUI()}
+ const s=j.status;$('status').textContent=running?`sweeping (${j.device}), ${(s.t/60).toFixed(1)} min, ${s.n} sweeps`:(sweeps.length?`stopped, ${sweeps.length} sweeps saved`:'idle');
+ if(s&&s.n){let h=`<span>antenna dip</span><b>${fmtf(s.f_dip)}</b><span>|S11| at dip</span><b>${s.s11_dB.toFixed(1)} dB</b><span>Z at dip</span><b>${s.R.toFixed(1)} ${s.X>=0?'+':'−'} j${Math.abs(s.X).toFixed(1)} Ω</b><span>−10 dB band</span><b>${(s.bw10/1e6).toFixed(2)} MHz</b><span>SAW notch</span><b>${fmtf(s.f_saw)}</b>`;
+  if(s.gain!=null)h+=`<span>|S21| at dip</span><b>${s.s21_dip.toFixed(1)} dB</b><span>realised gain</span><b>${s.gain.toFixed(1)} dBi</b>`;if(s.f_res!=null)h+=`<span>scatter resonance</span><b>${fmtf(s.f_res)}</b><span>peak / Q</span><b>${s.peak.toFixed(1)} dB / ${s.Q==null?'—':s.Q.toFixed(0)}</b>`;
+  if(s.r1!=null)h+=`<span>f₁ / Q₁</span><b>${fmtf(s.r1)} / ${s.Q1==null?'—':s.Q1.toFixed(0)}</b>`;if(s.r2!=null)h+=`<span>f₂ / Q₂</span><b>${fmtf(s.r2)} / ${s.Q2==null?'—':s.Q2.toFixed(0)}</b>`;
+  if(s.fg!=null)h+=`<span>gated f / ring Q</span><b>${fmtf(s.fg)} / ${s.Qr==null?'—':s.Qr.toFixed(0)}</b>`;if(s.temp!=null)h+=`<span>temperature</span><b>${s.temp.toFixed(2)} °C</b>`;
+  if(s.cond)h+=`<span>${s.cond}</span><b>${s.cond_value}</b>`;if(s.dur!=null)h+=`<span>time per sweep</span><b>${s.dur.toFixed(2)} s</b>`;
+  if(s.strain!=null)h+=`<span>strain</span><b>${s.strain.toFixed(3)} %</b>`;if(j.ref_noise!=null)h+=`<span>reference scatter</span><b>${j.ref_noise.toFixed(1)} dB</b>`;$('kv').innerHTML=h}
+ if(!j.err&&!$('err').textContent.startsWith('stage'))$('err').textContent='';if(j.err)$('err').textContent=j.err;if(meta.name)files(meta.name);draw()}catch(e){$('status').textContent='server not reachable'}setTimeout(poll,running?1000:2500)}
+
+// ---------------- drawing (canvas)
+function setup(c){const r=c.getBoundingClientRect();const dpr=window.devicePixelRatio||1;c.width=r.width*dpr;c.height=r.height*dpr;const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,r.width,r.height);return [g,r.width,r.height]}
+function nice(lo,hi,n){const span=hi-lo||1;const step0=span/n;const p=Math.pow(10,Math.floor(Math.log10(step0)));const f=step0/p;const step=(f<1.5?1:f<3?2:f<7?5:10)*p;const t=[];for(let v=Math.ceil(lo/step)*step;v<=hi+1e-9;v+=step)t.push(+v.toPrecision(10));return t}
+function fmtT(v,tk){const st=tk.length>1?Math.abs(tk[1]-tk[0]):0;if(!st||Math.abs(v)>=1e6||(Math.abs(v)<1e-3&&v!==0))return fmt(v);const d=Math.max(0,Math.min(8,-Math.floor(Math.log10(st)+1e-9)));return v.toFixed(d)}
+function fmt(v){return Math.abs(v)>=1e5||(Math.abs(v)<1e-2&&v!==0)?v.toExponential(1):+v.toPrecision(6)}
+function axes(g,W,H,m,xlo,xhi,ylo,yhi){const X=x=>m.l+((x-xlo)/(xhi-xlo))*(W-m.l-m.r);const Y=y=>H-m.b-((y-ylo)/(yhi-ylo))*(H-m.t-m.b);
+ g.strokeStyle='#d9d8d4';g.lineWidth=1;g.fillStyle='#52514e';g.font='11px system-ui';g.textAlign='center';g.textBaseline='top';
+ {const tk=nice(xlo,xhi,Math.max(2,Math.round((W-m.l-m.r)/80)));for(const v of tk){const x=X(v);g.beginPath();g.moveTo(x,m.t);g.lineTo(x,H-m.b);g.stroke();g.fillText(fmtT(v,tk),x,H-m.b+4)}}
+ g.textAlign='right';g.textBaseline='middle';{const tk=nice(ylo,yhi,5);for(const v of tk){const y=Y(v);g.beginPath();g.moveTo(m.l,y);g.lineTo(W-m.r,y);g.stroke();g.fillText(fmtT(v,tk),m.l-4,y)}}return [X,Y]}
+function line(g,X,Y,xs,ys,col,lw){g.strokeStyle=col;g.lineWidth=lw||1.2;g.beginPath();let f=true;for(let i=0;i<xs.length;i++){if(xs[i]==null||ys[i]==null){f=true;continue}const x=X(xs[i]),y=Y(ys[i]);if(!isFinite(x)||!isFinite(y))continue;f?g.moveTo(x,y):g.lineTo(x,y);f=false}g.stroke()}
+function dots(g,X,Y,xs,ys,col,r){for(let i=0;i<xs.length;i++){if(xs[i]==null||ys[i]==null)continue;const x=X(xs[i]),y=Y(ys[i]);if(!isFinite(x)||!isFinite(y))continue;g.fillStyle=typeof col==='function'?col(i):col;g.beginPath();g.arc(x,y,r||2.5,0,2*Math.PI);g.fill()}}
+function ext(a){let lo=Infinity,hi=-Infinity;for(const v of a){if(v!=null&&isFinite(v)){if(v<lo)lo=v;if(v>hi)hi=v}}if(lo===Infinity){lo=0;hi=1}if(lo===hi){lo-=1;hi+=1}const p=(hi-lo)*0.05;return [lo-p,hi+p]}
+function col(u){const a=[68,1,84],b=[33,145,140],c=[253,231,37];const mix=(p,q,t)=>p.map((v,i)=>Math.round(v+(q[i]-v)*t));const r=u<0.5?mix(a,b,u*2):mix(b,c,(u-0.5)*2);return `rgb(${r.join(',')})`}
+function heat(u){u=Math.max(0,Math.min(1,u));const st=[[0,0,4],[84,15,109],[187,55,84],[249,142,9],[252,253,191]];const k=Math.min(3,Math.floor(u*4)),t=u*4-k;const c=st[k].map((v,i)=>Math.round(v+(st[k+1][i]-v)*t));return `rgb(${c.join(',')})`}
+function evlines(g,X,H,m){g.strokeStyle='#eb6834';g.setLineDash([4,3]);g.fillStyle='#eb6834';g.font='11px system-ui';g.textAlign='left';g.textBaseline='top';for(const [t,n] of events){const x=X(t/60);g.beginPath();g.moveTo(x,m.t);g.lineTo(x,H-m.b);g.stroke();g.fillText(n,x+3,m.t)}g.setLineDash([])}
+function gaps(f){const g=[];if(f.length<3)return g;const st=Math.abs(f[1]-f[0])||1e-9;for(let i=1;i<f.length;i++)if(Math.abs(f[i]-f[i-1])>20*st)g.push(i);return g}
+function panels(W,f){const idx=[0,...gaps(f),f.length],n=idx.length-1,pw=W/n;return idx.slice(0,-1).map((a,i)=>({a,b:idx[i+1],x0:i*pw,w:pw}))}
+function brk(y,gp){if(!gp.length)return y;const o=y.slice();gp.forEach(i=>o[i-1]=null);return o}
+const mag=(re,im)=>re.map((r,i)=>20*Math.log10(Math.hypot(r,im[i])+1e-12));
+function zof(re,im){const R=[],Xx=[];for(let i=0;i<re.length;i++){const a=re[i],b=im[i];const d=(1-a)*(1-a)+b*b+1e-18;R.push(50*(1-a*a-b*b)/d);Xx.push(50*2*b/d)}return [R,Xx]}
+draw=function(){const m={l:62,r:14,t:8,b:22};
+ {const [g,W,H]=setup($('c1'));if(sweeps.length){const f=sweeps[0][1].map(v=>v/1e6);const all=sweeps.flatMap(s=>mag(s[2],s[3]));const [yl,yh]=ext(all);const st=Math.max(1,Math.floor(sweeps.length/150));const M=sweeps.map(s=>mag(s[2],s[3]));
+  for(const P of panels(W,f)){g.save();g.translate(P.x0,0);const ff=f.slice(P.a,P.b);const [X,Y]=axes(g,P.w,H,m,ff[0],ff[ff.length-1],Math.min(yl,-12),Math.max(yh,0.5));g.strokeStyle='#52514e';g.beginPath();g.moveTo(X(ff[0]),Y(-10));g.lineTo(X(ff[ff.length-1]),Y(-10));g.stroke();
+   M.forEach((y,i)=>{if(i%st===0||i===M.length-1)line(g,X,Y,ff,y.slice(P.a,P.b),col(i/Math.max(1,M.length-1)),1.0)});g.restore()}}}
+ {const [g,W,H]=setup($('c2'));if(sweeps.length){const s=sweeps[sweeps.length-1];const f=s[1].map(v=>v/1e6);const [R,Xx]=zof(s[2],s[3]);const [yl,yh]=ext(R.concat(Xx));
+  for(const P of panels(W,f)){g.save();g.translate(P.x0,0);const ff=f.slice(P.a,P.b);const [X,Y]=axes(g,P.w,H,m,ff[0],ff[ff.length-1],yl,yh);g.strokeStyle='#52514e';g.beginPath();g.moveTo(X(ff[0]),Y(0));g.lineTo(X(ff[ff.length-1]),Y(0));g.stroke();line(g,X,Y,ff,R.slice(P.a,P.b),'#d6336c');line(g,X,Y,ff,Xx.slice(P.a,P.b),'#1baf7a');g.restore()}}}
+ {const [g,W,H]=setup($('c3'));const cx=W/2,cy=H/2,r=Math.min(W,H)/2-10;g.strokeStyle='#d9d8d4';g.lineWidth=1;
+  for(const rr of [0,0.2,0.5,1,2,5]){const rad=r/(1+rr);g.beginPath();g.arc(cx+r-rad,cy,rad,0,2*Math.PI);g.stroke()}
+  for(const xx of [0.2,0.5,1,2,5]){for(const sg of [1,-1]){const rad=r/xx;g.save();g.beginPath();g.arc(cx,cy,r,0,2*Math.PI);g.clip();g.beginPath();g.arc(cx+r,cy-sg*rad,rad,0,2*Math.PI);g.stroke();g.restore()}}
+  g.beginPath();g.moveTo(cx-r,cy);g.lineTo(cx+r,cy);g.stroke();g.beginPath();g.arc(cx,cy,r,0,2*Math.PI);g.strokeStyle='#52514e';g.stroke();
+  if(sweeps.length){const s=sweeps[sweeps.length-1];g.strokeStyle='#2a78d6';g.lineWidth=1.4;g.beginPath();for(let i=0;i<s[2].length;i++){const x=cx+s[2][i]*r,y=cy-s[3][i]*r;i?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();
+   let k=0,best=1e9;for(let i=0;i<s[2].length;i++){const v=Math.hypot(s[2][i],s[3][i]);if(v<best){best=v;k=i}}g.fillStyle='#d6336c';g.beginPath();g.arc(cx+s[2][k]*r,cy-s[3][k]*r,4,0,2*Math.PI);g.fill()}}
+ {const [g,W,H]=setup($('c4'));if(sweeps.length>1){const f0=sweeps[0][1].map(v=>v/1e6),nb=gaps(f0)[0]||f0.length;const f=f0.slice(0,nb);const ts=sweeps.map(s=>s[0]/60);const M=sweeps.map(s=>mag(s[2],s[3]).slice(0,nb));let zl=Infinity,zh=-Infinity;for(const r of M)for(const v of r){if(v<zl)zl=v;if(v>zh)zh=v}const [X,Y]=axes(g,W,H,m,ts[0],ts[ts.length-1],f[0],f[f.length-1]);
+   for(let i=0;i<ts.length;i++){const x0=X(i?(ts[i-1]+ts[i])/2:ts[0]),x1=X(i<ts.length-1?(ts[i]+ts[i+1])/2:ts[i]);for(let j=0;j<f.length;j++){const y0=Y(j?(f[j-1]+f[j])/2:f[0]),y1=Y(j<f.length-1?(f[j]+f[j+1])/2:f[j]);g.fillStyle=heat((M[i][j]-zl)/((zh-zl)||1));g.fillRect(Math.min(x0,x1),Math.min(y0,y1),Math.abs(x1-x0)+0.5,Math.abs(y1-y0)+0.5)}}}}
+ {const [g,W,H]=setup($('c5'));if(track.length>1){const ts=track.map(r=>r[0]/60),fd=track.map(r=>r[1]/1e6),fsw=track.map(r=>r[6]==null?null:r[6]/1e6);const [xl,xh]=ext(ts);const [yl,yh]=ext(fd.concat(fsw.filter(v=>v!=null)));const [X,Y]=axes(g,W,H,m,xl,xh,yl,yh);line(g,X,Y,ts,fd,'#2a78d6');line(g,X,Y,ts,fsw,'#1baf7a');evlines(g,X,H,m)}}
+ {const [g,W,H]=setup($('c6'));if(track.length>1){const m2={l:62,r:44,t:8,b:22};const ts=track.map(r=>r[0]/60),R=track.map(r=>r[3]),S=track.map(r=>r[2]);const [xl,xh]=ext(ts);const [yl,yh]=ext(R);const [X,Y]=axes(g,W,H,m2,xl,xh,yl,yh);line(g,X,Y,ts,R,'#d6336c');
+   const [sl,sh]=ext(S);const Y2=y=>H-m2.b-((y-sl)/(sh-sl))*(H-m2.t-m2.b);line(g,X,Y2,ts,S,'#2a78d6',1.0);g.fillStyle='#2a78d6';g.textAlign='left';g.textBaseline='middle';g.fillText(sh.toFixed(1)+' dB',W-m2.r+3,Y2(sh));g.fillText(sl.toFixed(1)+' dB',W-m2.r+3,Y2(sl));evlines(g,X,H,m2)}}
+ draw2();drawStrain();drawRes();drawX();try{gonogo()}catch(e){}}
+function draw2(){const m={l:62,r:14,t:8,b:22};const md=$('mode').value;if(md==='s11')return;
+ {const [g,W,H]=setup($('c7'));const ss=sweeps.filter(s=>s[4]);if(ss.length){const f=ss[0][1].map(v=>v/1e6);const all=ss.flatMap(s=>s[4]);const [yl,yh]=ext(all);const [X,Y]=axes(g,W,H,m,f[0],f[f.length-1],yl,yh);const st=Math.max(1,Math.floor(ss.length/150));ss.forEach((s,i)=>{if(i%st===0||i===ss.length-1)line(g,X,Y,f,s[4],col(i/Math.max(1,ss.length-1)),1.0)})}}
+ {const [g,W,H]=setup($('c8'));if(track.length>1){const ts=track.map(r=>r[0]/60);
+  if(md==='link'){const gn=track.map(r=>r[8]);const [xl,xh]=ext(ts);const [yl,yh]=ext(gn);const [X,Y]=axes(g,W,H,m,xl,xh,yl,yh);line(g,X,Y,ts,gn,'#2a78d6');evlines(g,X,H,m)}
+  else{const m2={l:62,r:44,t:8,b:22};const fr=track.map(r=>r[9]==null?null:r[9]/1e6),Q=track.map(r=>r[11]);const [xl,xh]=ext(ts);const [yl,yh]=ext(fr);const [X,Y]=axes(g,W,H,m2,xl,xh,yl,yh);line(g,X,Y,ts,fr,'#2a78d6');const [ql,qh]=ext(Q);const Y2=y=>H-m2.b-((y-ql)/(qh-ql))*(H-m2.t-m2.b);line(g,X,Y2,ts,Q,'#d6336c',1.0);g.fillStyle='#d6336c';g.textAlign='left';g.textBaseline='middle';g.fillText('Q '+qh.toFixed(0),W-m2.r+3,Y2(qh));g.fillText('Q '+ql.toFixed(0),W-m2.r+3,Y2(ql));evlines(g,X,H,m2)}}}}
+function qv(r){const k=+$('qty').value;const v=r[k];if(v==null||typeof v!=='number')return null;return FREQ.includes(k)?v/1e6:v}
+// ---- hysteresis: step means of the hold sweeps per cycle, leg and target strain
+const HDASH=[[],[7,4],[2,3],[10,3,2,3]],HFILL=['rgba(235,104,52,0.16)','rgba(124,77,255,0.14)','rgba(27,175,122,0.14)','rgba(82,81,78,0.12)'];
+function fmtH(v,u){return u==='kHz'?(v>=0?'+':'')+v.toFixed(2)+' kHz':(v>=0?'+':'')+v.toPrecision(3)+(u?' '+u:'')}
+function lsq(x,y){const n=x.length;if(n<2)return [NaN,NaN];const mx=x.reduce((a,b)=>a+b,0)/n,my=y.reduce((a,b)=>a+b,0)/n;let sxy=0,sxx=0;for(let i=0;i<n;i++){sxy+=(x[i]-mx)*(y[i]-my);sxx+=(x[i]-mx)**2}const b=sxx?sxy/sxx:NaN;return [my-b*mx,b]}
+function hyst(Q,raw){const k=+$('qty').value,isF=FREQ.includes(k),sc=isF?1e3:1,u=isF?'kHz':(UNIT[k]||'');
+ const g={};track.forEach((r,i)=>{if(r[C.state]!=='hold'||Q[i]==null||r[C.target]==null||r[C.e]==null||!(r[C.leg]==='load'||r[C.leg]==='unload'))return;const c=r[C.cyc]||1,key=c+'|'+r[C.leg]+'|'+r[C.target];
+  const o=g[key]=g[key]||{c,leg:r[C.leg],t:r[C.target],step:r[C.step]||0,e:[],q:[],tm:[]};o.e.push(r[C.e]);o.q.push(Q[i]*sc);o.tm.push(r[C.t])});
+ const S=Object.values(g).map(o=>{const n=o.q.length,q=o.q.reduce((a,b)=>a+b,0)/n,e=o.e.reduce((a,b)=>a+b,0)/n;return {c:o.c,leg:o.leg,t:o.t,step:o.step,e,q,n,tm:o.tm.reduce((a,b)=>a+b,0)/n,sd:n>1?Math.sqrt(o.q.reduce((a,b)=>a+(b-q)**2,0)/(n-1)):NaN}});
+ let drift=0;if(!raw&&$('hdrift').checked&&S.length>=6){drift=driftFit(S);const t0=Math.min(...S.map(s=>s.tm));S.forEach(s=>s.q-=drift*(s.tm-t0))}
+ const [a0,b0]=lsq(S.map(s=>s.e),S.map(s=>s.q));S.forEach(s=>s.r=s.q-(a0+b0*s.e));
+ const cyc=[];for(const c of [...new Set(S.map(s=>s.c))].sort((a,b)=>a-b)){
+  const L=S.filter(s=>s.c===c&&s.leg==='load').sort((a,b)=>a.step-b.step),U=S.filter(s=>s.c===c&&s.leg==='unload').sort((a,b)=>a.step-b.step);
+  const pr=U.map(v=>{const l=L.find(x=>x.t===v.t);return l?{t:v.t,e:(l.e+v.e)/2,l:l.q,u:v.q,lr:l.r,ur:v.r,d:v.q-l.q,err:Math.sqrt((l.sd**2)/l.n+(v.sd**2)/v.n)}:null}).filter(Boolean);
+  const [,sl]=lsq(L.map(s=>s.e),L.map(s=>s.q)),qs=L.map(s=>s.q),span=Math.max(...qs)-Math.min(...qs);
+  const h=pr.length?pr.reduce((a,b)=>Math.abs(b.d)>Math.abs(a.d)?b:a):null,ret=L.length?pr.find(p=>p.t===L[0].t):null;
+  let rep=NaN;if(c>1){const L1=S.filter(s=>s.c===cyc[0]?.c&&s.leg==='load');for(const s of L){const o=L1.find(x=>x.t===s.t);if(o&&!(Math.abs(s.q-o.q)<=Math.abs(rep)))rep=s.q-o.q}}
+  const mean=pr.length?pr.reduce((a,p)=>a+p.d,0)/pr.length:NaN,merr=pr.length?Math.sqrt(pr.reduce((a,p)=>a+p.err**2,0))/pr.length:NaN;cyc.push({c,L,U,pr,sl,span,h,mean,merr,ret:ret?ret.d:NaN,rep})}
+ return {S,cyc,u,sc,drift,line:[a0,b0]}}
+function driftFit(S){// q = a + b*strain + d*t + h*(unload), normal equations, Gauss elimination; returns d (per s)
+ const T0=Math.min(...S.map(s=>s.tm)),A=S.map(s=>[1,s.e,s.tm-T0,s.leg==='unload'?1:0]),y=S.map(s=>s.q),M=[0,1,2,3].map(i=>[0,1,2,3].map(j=>A.reduce((a,r)=>a+r[i]*r[j],0)).concat([A.reduce((a,r,k)=>a+r[i]*y[k],0)]));
+ for(let i=0;i<4;i++){let p=i;for(let k=i+1;k<4;k++)if(Math.abs(M[k][i])>Math.abs(M[p][i]))p=k;[M[i],M[p]]=[M[p],M[i]];if(Math.abs(M[i][i])<1e-12)return 0;for(let k=0;k<4;k++){if(k===i)continue;const f=M[k][i]/M[i][i];for(let j=i;j<5;j++)M[k][j]-=f*M[i][j]}}
+ return M[2][4]/M[2][2]}
+function loops(g,X,Y,HY,val,bars,k){k=k||1;for(const c of HY.cyc){const P=c.L.concat(c.U);if(c.U.length){g.fillStyle=HFILL[(c.c-1)%4];g.beginPath();P.forEach((s,i)=>{const x=X(s.e),y=Y(val(s));i?g.lineTo(x,y):g.moveTo(x,y)});g.closePath();g.fill()}
+  for(const [A,cl] of [[c.L,'#2a78d6'],[c.U,'#d6336c']]){if(!A.length)continue;g.setLineDash(HDASH[(c.c-1)%4]);line(g,X,Y,A.map(s=>s.e),A.map(val),cl,1.8);g.setLineDash([]);
+   if(bars){g.strokeStyle=cl;g.lineWidth=1;for(const s of A){if(!isFinite(s.sd))continue;const x=X(s.e);g.beginPath();g.moveTo(x,Y(val(s)-s.sd/k));g.lineTo(x,Y(val(s)+s.sd/k));g.stroke()}}
+   dots(g,X,Y,A.map(s=>s.e),A.map(val),cl,3.4)}}}
+function drawHyst(HY){const [g,W,H]=setup($('c12'));const m={l:62,r:14,t:8,b:22};
+ const msg=t=>{g.fillStyle='#52514e';g.font='12px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillText(t,W/2,H/2)};
+ if(!HY||!HY.cyc.some(c=>c.pr.length)){msg('run a strain program with "unload" ticked (cycles ≥ 2 to compare cycles)');$('htab').innerHTML='';return}
+ const u=HY.u;
+ if($('hview').value==='resid'){const xs=HY.S.map(s=>s.e),ys=HY.S.flatMap(s=>[s.r-(isFinite(s.sd)?s.sd:0),s.r+(isFinite(s.sd)?s.sd:0)]);const [xl,xh]=ext(xs),[yl,yh]=ext(ys);const [X,Y]=axes(g,W,H,m,xl,xh,yl,yh);
+  g.strokeStyle='#52514e';g.lineWidth=0.8;g.beginPath();g.moveTo(X(xl),Y(0));g.lineTo(X(xh),Y(0));g.stroke();loops(g,X,Y,HY,s=>s.r,1);
+  g.fillStyle='#52514e';g.font='11px system-ui';g.textAlign='right';g.textBaseline='top';g.fillText(`${u||'value'} minus ${fmtH(HY.line[1],u).replace('+','')}/% line`,W-m.r,m.t)}
+ else{const P=HY.cyc.flatMap(c=>c.pr.map(p=>[p.e,p.d,p.err]));const [xl,xh]=ext(P.map(p=>p[0]));const [yl,yh]=ext(P.flatMap(p=>[p[1]-3*(p[2]||0),p[1]+3*(p[2]||0),0]));const [X,Y]=axes(g,W,H,m,xl,xh,yl,yh);
+  g.strokeStyle='#52514e';g.lineWidth=0.8;g.beginPath();g.moveTo(X(xl),Y(0));g.lineTo(X(xh),Y(0));g.stroke();
+  const cc=['#0b0b0b','#7c4dff','#1baf7a','#eb6834'];for(const c of HY.cyc){const cl=cc[(c.c-1)%4];g.setLineDash(HDASH[(c.c-1)%4]);line(g,X,Y,c.pr.map(p=>p.e),c.pr.map(p=>p.d),cl,1.6);g.setLineDash([]);
+   g.strokeStyle=cl;for(const p of c.pr){if(!isFinite(p.err))continue;const x=X(p.e);g.beginPath();g.moveTo(x,Y(p.d-3*p.err));g.lineTo(x,Y(p.d+3*p.err));g.stroke()}dots(g,X,Y,c.pr.map(p=>p.e),c.pr.map(p=>p.d),cl,3.4)}
+  g.fillStyle='#52514e';g.font='11px system-ui';g.textAlign='right';g.textBaseline='top';g.fillText(`unload − load (${u||'value'}); cycle 1 black, 2 purple`,W-m.r,m.t)}
+ const f=(v,d)=>isFinite(v)?v.toFixed(d):'–',sig=c=>isFinite(c.merr)?(Math.abs(c.mean)>3*c.merr?'<span class="hy">yes</span>':'no (within noise)'):'– (1 sweep per step)';
+ $('htab').innerHTML=`<table class="ht"><tr><th>cycle</th><th>H max (${u})</th><th>at (%)</th><th>% of span</th><th>≈ strain (%)</th><th>3σ (${u})</th><th>mean over steps ±3σ (${u})</th><th>loop above noise</th><th>back at start (${u})</th><th>load vs cycle 1 (${u})</th><th>slope (${u}/%)</th></tr>`+
+  HY.cyc.filter(c=>c.h).map(c=>`<tr><td>${c.c}</td><td>${fmtH(c.h.d,u).replace(/ .*/,'')}</td><td>${f(c.h.t,3)}</td><td>${f(100*Math.abs(c.h.d)/c.span,2)}</td><td>${f(Math.abs(c.h.d/c.sl),4)}</td><td>${f(3*c.h.err,2)}</td><td>${f(c.mean,2)} ± ${f(3*c.merr,2)}</td><td>${sig(c)}</td><td>${f(c.ret,2)}</td><td>${c.c>1?f(c.rep,2):'–'}</td><td>${f(c.sl,2)}</td></tr>`).join('')+'</table>'+(HY.drift?`<div class="note">linear drift removed: <b>${(HY.drift*60).toFixed(3)} ${u}/min</b> (fit of the step means: offset + slope·strain + drift·time + load/unload step)</div>`:'')+
+  '<div class="note">H = unload − load step means at the same target strain; the loop counts as above noise when the mean over all steps exceeds its 3σ; % of span = |H| / load range; ≈ strain = |H| / load slope (the strain error a reading would make). The strain axis is the commanded grip position, so grip slip, glue creep and drift during the cycle show up here too. Tick “remove linear drift” when the time plot shows a steady (e.g. thermal) drift; drift and loop are only partly separable in a run, so use 3 or more cycles for it; run the program twice with different settle times to tell creep from sensor hysteresis.</div>'}
+function drawStrain(){const m={l:62,r:14,t:8,b:22};const has=track.some(r=>r[C.e]!=null);
+ // vs strain
+ {const [g,W,H]=setup($('c9'));if(has){const E=track.map(r=>r[C.e]),Q=track.map(qv);const [xl,xh]=ext(E);const [yl,yh]=ext(Q);const [X,Y]=axes(g,W,H,m,xl,xh,yl,yh);
+   const isH=r=>r[C.state]==='hold';dots(g,X,Y,E.map((e,i)=>isH(track[i])||track[i][C.state]==='rolling'?null:e),Q,'#c9c8c4',1.6);
+   dots(g,X,Y,E.map((e,i)=>track[i][C.state]==='rolling'?e:null),Q,i=>col(((track[i][C.rev]||1)-1)/Math.max(1,Math.max(...track.map(r=>r[C.rev]||1))-1)),2.2);
+   for(const [leg,cl] of [['load','#2a78d6'],['unload','#d6336c']])dots(g,X,Y,E.map((e,i)=>isH(track[i])&&track[i][C.leg]===leg?e:null),Q,cl,1.6);
+   const HY=hyst(Q,true);loops(g,X,Y,HY,s=>s.q/HY.sc,1,HY.sc);
+   for(const c of HY.cyc){if(!c.h)continue;const x=X(c.h.e),y0=Y(c.h.l/HY.sc),y1=Y(c.h.u/HY.sc);g.strokeStyle='#0b0b0b';g.lineWidth=1.2;g.beginPath();g.moveTo(x,y0);g.lineTo(x,y1);g.stroke();
+    g.fillStyle='#0b0b0b';g.font='11px system-ui';g.textAlign='left';g.textBaseline='middle';g.fillText(`H${c.c} ${fmtH(c.h.d,HY.u)}`,x+4,(y0+y1)/2+(c.c-1)*12)}
+   drawHyst(hyst(Q));
+   // linear fit over the step sweeps (or all sweeps with strain)
+   const pts=track.map((r,i)=>[r[C.e],Q[i],r]).filter(p=>p[0]!=null&&p[1]!=null&&(p[2][C.state]==='hold'||!track.some(r=>r[C.state]==='hold')));
+   if(pts.length>2){const n=pts.length,sx=pts.reduce((a,p)=>a+p[0],0),sy=pts.reduce((a,p)=>a+p[1],0),sxx=pts.reduce((a,p)=>a+p[0]*p[0],0),sxy=pts.reduce((a,p)=>a+p[0]*p[1],0);const b=(n*sxy-sx*sy)/(n*sxx-sx*sx||1),a=(sy-b*sx)/n;
+    const k=+$('qty').value,unit=FREQ.includes(k)?'MHz':'';$('ekv').innerHTML=`<span>slope over ${n} sweeps</span><b>${unit==='MHz'?(b*1e3).toFixed(2)+' kHz/%  ('+(b/a*1e6).toFixed(1)+' ppm/%)':b.toPrecision(4)+' per %'}</b><span>at 0 %</span><b>${a.toPrecision(7)} ${unit}</b>`}}else{$('ekv').innerHTML='<span>strain</span><b>connect the stage and set zero strain</b>';drawHyst(null)}}
+ // vs time with strain
+ {const [g,W,H]=setup($('c10'));if(track.length>1){const m2={l:62,r:44,t:8,b:22};const ts=track.map(r=>r[0]/60),Q=track.map(qv),E=track.map(r=>r[C.e]);const [xl,xh]=ext(ts);const [yl,yh]=ext(Q);const [X,Y]=axes(g,W,H,m2,xl,xh,yl,yh);line(g,X,Y,ts,Q,'#2a78d6');
+   if(has){const [el,eh]=ext(E);const Y2=y=>H-m2.b-((y-el)/(eh-el))*(H-m2.t-m2.b);line(g,X,Y2,ts,E,'#eb6834',1.0);g.fillStyle='#eb6834';g.textAlign='left';g.textBaseline='middle';g.fillText(eh.toFixed(2)+'%',W-m2.r+3,Y2(eh));g.fillText(el.toFixed(2)+'%',W-m2.r+3,Y2(el))}evlines(g,X,H,m2)}}
+ // rolling: vs position in turn
+ {const [g,W,H]=setup($('c11'));const R=track.filter(r=>r[C.state]==='rolling'&&r[C.rph]!=null);if(R.length){const P=R.map(r=>r[C.rph]),Q=R.map(qv);const nr=Math.max(...R.map(r=>r[C.rev]||1));const [yl,yh]=ext(Q);const [X,Y]=axes(g,W,H,m,0,1,yl,yh);
+   g.strokeStyle='#eb6834';g.setLineDash([4,3]);g.beginPath();g.moveTo(X(0.5),m.t);g.lineTo(X(0.5),H-m.b);g.stroke();g.setLineDash([]);dots(g,X,Y,P,Q,i=>col(((R[i][C.rev]||1)-1)/Math.max(1,nr-1)),2.4)}}}
+// ---------------- experiment plan
+const B2='@B2',B1='@B1';      // replaced by the bands of the chosen chip when an experiment is set up
+const EXP=[];
+$('etab').innerHTML=EXP.map((e,i)=>`<tr><td>${e[0]}</td><td>${e[1]}</td><td style="text-align:right"><button class="go" data-i="${i}">Set up</button></td></tr>`).join('');
+const FIELD={full:'full',fit:'fit',mount:'mount',rf1:'rf1',rf2:'rf2',name:'name',exp:'exp',dev:'devid',cfg:'cfg',mode:'mode',fmin:'fmin',fmax:'fmax',points:'points',rsrc:'rsrc',npk:'npk',avg:'avg',ifbw:'ifbw',gate:'gate',gt1:'gt1',gt2:'gt2',
+ plist:'plist',pa:'pa',pb:'pb',ps:'ps',pdw:'pdw',pn:'pn',pc:'pc',pun:'pun',sname:'sname',svals:'svals',sstr:'sstr',sset:'sset',snsw:'snsw',sadv:'sadv',stol:'stol',sstab:'sstab',
+ clo:'clo',chi:'chi',cn:'cn',crate:'crate',cev:'cev',cset:'cset',cnsw:'cnsw',rb:'rb',rn:'rn',rpre:'rpre',rsds:'rsds',rsd:'rsd',
+ bands:'bands',startcmd:'startcmd',arates:'arates',alo:'alo',ahi:'ahi',arep:'arep',apause:'apause',adelim:'adelim'};
+let CURX=null;
+function getCrit(){if(!CURX||$('exp').value!==CURX[0])return null;const c={exp:CURX[0],title:CURX[1]};(CURX[5]||[]).forEach(([k])=>c[k]=$('cr_'+k).value);return c}
+function critUI(){const L=(CURX&&CURX[5])||[];$('critbox').style.display=L.length?'block':'none';
+ $('crit').innerHTML=L.map(([k,lab,def])=>`<div class="row" style="align-items:end"><div style="flex:3"><label>${lab}</label></div><div style="flex:1"><input id="cr_${k}" value="${def}" ${def===''?'style="border-color:var(--red)" placeholder="set before the run"':''}></div></div>`).join('');
+ L.forEach(([k])=>$('cr_'+k).addEventListener('input',e=>e.target.style.borderColor=e.target.value?'':'var(--red)'))}
+document.querySelectorAll('#etab button').forEach(b=>b.onclick=()=>{const e=EXP[+b.dataset.i],v=e[3];
+ $('rf1').value='';$('rf2').value='';
+ for(const [k,x] of Object.entries(v)){const el=$(FIELD[k]);if(!el)continue;if(el.type==='checkbox')el.checked=!!x;else el.value=x}
+ if(v.bands===B2)$('bands').value=bandsNow();if(v.bands===B1)$('bands').value=bandsNow(true);
+ if(e[0]!=='1'&&e[0]!=='2'&&$('an').value==='sim')$('mount').value='face_down';
+ if(v.name==='P10_')$('name').value='P10_'+($('devid').value||'T2');CURX=e;critUI();
+ modeUI();gateUI();cycDerive();rollPreview();$('ehint').innerHTML=`<b>#${e[0]} ${e[1]}</b>: ${e[4]}`;
+ document.querySelectorAll('.flash').forEach(x=>x.classList.remove('flash'));const c=$(e[2]);c.classList.add('flash');c.scrollIntoView({behavior:'smooth',block:'start'});setTimeout(()=>c.classList.remove('flash'),4000)});
+$('devid').addEventListener('change',()=>{if($('name').value.startsWith('P10_'))$('name').value='P10_'+$('devid').value});
+function gateUI(){$('gaterow').style.display=$('gate').checked?'flex':'none'}$('gate').onchange=gateUI;gateUI();
+
+// ---------------- temperature, series, cycling
+function tempUI(t){if(!t)return;if(!$('tmode').dataset.touched)$('tmode').value=t.mode;tsimUI();$('tkv').innerHTML=`<span>temperature</span><b>${t.value==null?'—':t.value.toFixed(2)+' °C'}</b><span>source</span><b>${t.status||t.mode}</b>`}
+function tsimP(){return {heat_min:$('th0').value,heat_max:$('th1').value,cool_min:$('tc0').value,cool_max:$('tc1').value,tau_min:$('tt0').value,tau_max:$('tt1').value,over_max:$('tov').value,noise:$('tns').value,wander:$('twd').value}}
+function tsimUI(){$('tsim').style.display=$('tmode').value==='sim'?'block':'none'}
+$('tmode').onchange=async()=>{$('tmode').dataset.touched=1;tsimUI();err(await post('/api/temp',{mode:$('tmode').value,url:$('turl').value,sim:tsimP()}))};
+$('tset').onclick=async()=>err(await post('/api/temp',{value:$('tval').value,url:$('turl').value,sim:tsimP()}));
+['th0','th1','tc0','tc1','tt0','tt1','tov','tns','twd'].forEach(k=>$(k).onchange=async()=>err(await post('/api/temp',{sim:tsimP()})));
+$('turl').onchange=async()=>err(await post('/api/temp',{url:$('turl').value}));
+$('srun').onclick=async()=>{await post('/api/stage/config',scfg());const j=await post('/api/series',Object.assign(params(),{sname:$('sname').value,svalues:$('svals').value,sstrains:$('sstr').value,ssettle:$('sset').value,snsw:$('snsw').value,sadvance:$('sadv').value,swait:$('swait').value,stol:$('stol').value,sstable:$('sstab').value}));err(j);if(!j.err){viewing=null;since=0;sweeps=[];track=[]}};
+$('snext').onclick=$('pnext').onclick=()=>post('/api/next');$('sabort').onclick=$('cabort').onclick=()=>post('/api/abort');
+function cycDerive(){const lo=+$('clo').value,hi=+$('chi').value,n=+$('cn').value,r=+$('crate').value,L0=+$('L0').value;if(!(r>0)){$('cder').textContent='';return}
+ const tl=Math.abs(hi-lo)/r,v=Math.abs(hi-lo)/100*L0/2/tl*60;$('cder').innerHTML=`one cycle ${(2*tl).toFixed(1)} s, grip speed ${v.toFixed(1)} mm/min, ${n} cycles ≈ <b>${(n*2*tl/3600).toFixed(1)} h</b> plus ${Math.floor(n/Math.max(1,+$('cev').value))+1} checks`}
+['clo','chi','cn','crate','cev','L0'].forEach(id=>$(id).addEventListener('change',cycDerive));cycDerive();
+$('crun').onclick=async()=>{await post('/api/stage/config',scfg());const j=await post('/api/cycle',Object.assign(params(),{clo:$('clo').value,chi:$('chi').value,cn:$('cn').value,crate:$('crate').value,cevery:$('cev').value,csettle:$('cset').value,cnsw:$('cnsw').value}));err(j);if(!j.err){viewing=null;since=0;sweeps=[];track=[]}};
+
+// ---------------- run lists for compare and MCR
+async function runInfo(){const L=await (await fetch('/api/runinfo')).json();const o=L.map(r=>`<option value="${r.name}">${r.name}${r.device?' · '+r.device:''}${r.config?' · '+r.config:''}</option>`).join('');
+ for(const id of ['cmpruns','mcal','mfree']){const sel=$(id),cur=[...sel.selectedOptions].map(x=>x.value);sel.innerHTML=o;[...sel.options].forEach(x=>x.selected=cur.includes(x.value))}}
+const _listRuns=listRuns;listRuns=async function(){await _listRuns();try{await runInfo()}catch(e){}};
+
+// ---------------- resonance, gate, tracked
+function drawRes(){const m={l:52,r:14,t:8,b:22};
+ {const [g,W,H]=setup($('c13'));if(lastRes&&lastRes.f.length){$('rsrcl').textContent={s11:'S11',s21:'S21',scatter:'S21 − ref'}[lastRes.src]||lastRes.src;const [yl,yh]=ext(lastRes.dB);const [X,Y]=axes(g,W,H,m,lastRes.f[0],lastRes.f[lastRes.f.length-1],yl,yh);line(g,X,Y,lastRes.f,lastRes.dB,'#2a78d6',1.2);
+  const r=track[track.length-1];if(r){for(const [k,cl] of [[C.f1,'#2a78d6'],[C.f2,'#1baf7a'],[C.fg,'#d6336c']]){if(r[k]==null)continue;const x=X(r[k]/1e6);g.strokeStyle=cl;g.setLineDash([3,3]);g.beginPath();g.moveTo(x,m.t);g.lineTo(x,H-m.b);g.stroke();g.setLineDash([])}}}}
+ {const [g,W,H]=setup($('c14'));if(lastGate&&lastGate.t.length){const [yl,yh]=ext(lastGate.h);const [X,Y]=axes(g,W,H,m,0,lastGate.t[lastGate.t.length-1],Math.max(yl,yh-90),yh);g.fillStyle='rgba(214,51,108,0.12)';g.fillRect(X(lastGate.t1),m.t,X(lastGate.t2)-X(lastGate.t1),H-m.t-m.b);line(g,X,Y,lastGate.t,lastGate.h,'#0b0b0b',1.1)}
+  else{g.fillStyle='#52514e';g.font='12px system-ui';g.textAlign='center';g.fillText('tick “Time gate” in Measurement',W/2,H/2)}}
+ {const [g,W,H]=setup($('c15'));if(track.length>1){const m2={l:52,r:44,t:8,b:22};const ts=track.map(r=>r[0]/60);const sh=k=>{const b=track.find(r=>r[k]!=null);return track.map(r=>r[k]==null||!b?null:(r[k]-b[k])/1e3)};
+  const A=sh(C.f1),B=sh(C.f2),G=sh(C.fg);const [xl,xh]=ext(ts),[yl,yh]=ext(A.concat(B,G));const [X,Y]=axes(g,W,H,m2,xl,xh,yl,yh);line(g,X,Y,ts,A,'#2a78d6');line(g,X,Y,ts,B,'#1baf7a');line(g,X,Y,ts,G,'#d6336c');
+  const T=track.map(r=>r[C.T]);if(T.some(v=>v!=null)){const [tl,th]=ext(T);const Y2=y=>H-m2.b-((y-tl)/(th-tl))*(H-m2.t-m2.b);line(g,X,Y2,ts,T,'#eb6834',1.0);g.fillStyle='#eb6834';g.textAlign='left';g.textBaseline='middle';g.fillText(th.toFixed(1)+'°C',W-m2.r+3,Y2(th));g.fillText(tl.toFixed(1)+'°C',W-m2.r+3,Y2(tl))}evlines(g,X,H,m2)}}
+ const r=track[track.length-1];$('rkv').innerHTML=r?`<span>f₁ / Q₁ / level</span><b>${fmtf(r[C.f1])} / ${r[C.Q1]==null?'—':r[C.Q1].toFixed(0)} / ${r[C.a1]==null?'—':r[C.a1].toFixed(1)+' dB'}</b><span>f₂ / Q₂</span><b>${fmtf(r[C.f2])} / ${r[C.Q2]==null?'—':r[C.Q2].toFixed(0)}</b><span>gated f / ring Q / level</span><b>${fmtf(r[C.fg])} / ${r[C.Qr]==null?'—':r[C.Qr].toFixed(0)} / ${r[C.gdb]==null?'—':r[C.gdb].toFixed(1)+' dB'}</b>`:''}
+
+// ---------------- series, cycling, rolling-rate results
+function mean(a){return a.reduce((x,y)=>x+y,0)/a.length}function sdv(a){if(a.length<2)return NaN;const m=mean(a);return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/(a.length-1))}
+function drawX(){const m={l:62,r:14,t:8,b:22};const k=+$('qty').value,isF=FREQ.includes(k),sc=isF?1e3:1,u=isF?'kHz':(UNIT[k]||''),Q=track.map(qv);const [g,W,H]=setup($('c16'));let html='';
+ const ser=track.map((r,i)=>[r,Q[i]]).filter(([r,q])=>r[C.state]==='hold'&&r[C.leg]==='series'&&q!=null);
+ const chk=track.map((r,i)=>[r,Q[i]]).filter(([r,q])=>r[C.state]==='hold'&&r[C.leg]==='check'&&q!=null);
+ const rol=track.map((r,i)=>[r,Q[i]]).filter(([r,q])=>r[C.state]==='rolling'&&q!=null);
+ const rmp=track.some(r=>r[C.state]==='ramp');
+ if(rmp){const lim=+(critOf().delim||$('adelim').value||0.5);const R=rampResults(k,lim);$('cap16').textContent=`strain-rate ramps: ${u||'value'} (change from the first usable sweep) vs strain; colour = rate; only sweeps with < ${lim} % strain change`;
+  const rates=R.map(r=>r.rate),cl=['#2a78d6','#1baf7a','#eb6834','#d6336c','#7c4dff','#0b0b0b'];const P=track.filter(r=>r[C.state]==='ramp'&&r[k]!=null&&r[C.e]!=null&&r[C.des]!=null&&r[C.des]<=lim);
+  if(P.length){const b0=P[0][k];const ys=P.map(r=>(r[k]-b0)*(isF?1e-3:1));const [xl,xh]=ext(P.map(r=>r[C.e])),[yl,yh]=ext(ys);const [X,Y]=axes(g,W,H,m,xl,xh,yl,yh);dots(g,X,Y,P.map(r=>r[C.e]),ys,i=>cl[rates.indexOf(P[i][C.cv])%6],2.4)}
+  html='<table class="ht"><tr><th>rate (%/s)</th><th>colour</th><th>sweeps</th><th>usable</th><th>slope ('+u+'/%)</th></tr>'+R.map((r,i)=>`<tr><td>${r.rate}</td><td style="color:${cl[i%6]}">●</td><td>${r.n}</td><td>${r.ok}</td><td>${isFinite(r.slope)?(r.slope*(isF?1e-3:1)).toFixed(3):'not resolved'}</td></tr>`).join('')+'</table>'}
+ else if(ser.length){$('cap16').textContent=`condition series: ${ser[0][0][C.cond]||'condition'} vs ${u||'value'} (step means ±σ; one line per strain)`;
+  const grp={};ser.forEach(([r,q])=>{const key=(r[C.target]==null?'—':r[C.target])+'|'+r[C.cv];(grp[key]=grp[key]||{t:r[C.target],v:r[C.cv],q:[],T:[]}).q.push(q*sc);if(r[C.T]!=null)grp[key].T.push(r[C.T])});
+  const G=Object.values(grp),num=G.every(o=>typeof o.v==='number'),tg=[...new Set(G.map(o=>o.t))];const cats=[...new Set(G.map(o=>o.v))];const xv=o=>num?o.v:cats.indexOf(o.v);
+  const b0=mean(G.slice().sort((a,b)=>xv(a)-xv(b)||((a.t||0)-(b.t||0)))[0].q),dq=o=>mean(o.q)-b0;$('cap16').textContent+=` — plotted as change from the first step (${u})`;
+  const [xl,xh]=ext(G.map(xv)),[yl,yh]=ext(G.map(dq));const [X,Y]=axes(g,W,H,m,xl,xh,yl,yh);const cl=['#2a78d6','#d6336c','#1baf7a','#eb6834'];
+  tg.forEach((t,j)=>{const A=G.filter(o=>o.t===t).sort((a,b)=>xv(a)-xv(b));line(g,X,Y,A.map(xv),A.map(dq),cl[j%4],1.6);dots(g,X,Y,A.map(xv),A.map(dq),cl[j%4],3.4)});
+  if(!num){g.fillStyle='#52514e';g.textAlign='center';g.textBaseline='top';cats.forEach((c,i)=>g.fillText(String(c),X(i),H-m.b+14))}
+  html='<table class="ht"><tr><th>value</th><th>strain (%)</th><th>T (°C)</th><th>mean ('+u+')</th><th>σ</th><th>n</th></tr>'+G.sort((a,b)=>(xv(a)-xv(b))||((a.t||0)-(b.t||0))).map(o=>`<tr><td>${o.v}</td><td>${o.t==null?'—':o.t}</td><td>${o.T.length?mean(o.T).toFixed(2):'—'}</td><td>${mean(o.q).toFixed(isF?2:4)}</td><td>${sdv(o.q).toFixed(isF?2:4)}</td><td>${o.q.length}</td></tr>`).join('')+'</table>';
+  if(num)tg.forEach(t=>{const A=G.filter(o=>o.t===t);const [a,b]=lsq(A.map(o=>o.v),A.map(o=>mean(o.q)));if(isFinite(b))html+=`<div class="note">at ${t==null?'—':t+' %'}: slope <b>${b.toPrecision(4)} ${u} per unit</b>${isF?` (${(b/a*1e6).toFixed(2)} ppm per unit)`:''}</div>`})}
+ else if(chk.length){$('cap16').textContent=`cycling checks: value at the low (blue) and high (red) strain vs cycles done (${u})`;
+  const grp={};chk.forEach(([r,q])=>{const c=r[C.cyc]||0;(grp[c]=grp[c]||{});(grp[c][r[C.target]]=grp[c][r[C.target]]||[]).push(q*sc)});
+  const rows=Object.entries(grp).map(([c,o])=>{const ks=Object.keys(o).map(Number).sort((a,b)=>a-b);if(ks.length<2)return null;const lo=mean(o[ks[0]]),hi=mean(o[ks[ks.length-1]]);return {c:+c,lo,hi,elo:ks[0],ehi:ks[ks.length-1],s:(hi-lo)/(ks[ks.length-1]-ks[0])}}).filter(Boolean).sort((a,b)=>a.c-b.c);
+  if(rows.length){$('cap16').textContent=`cycling checks: change from the first check at the low (blue) and high (red) strain (${u}) vs cycles done`;const L0=rows[0].lo,H0=rows[0].hi;const dl=r=>r.lo-L0,dh=r=>r.hi-H0;
+   const [xl,xh]=ext(rows.map(r=>r.c)),[yl,yh]=ext(rows.flatMap(r=>[dl(r),dh(r)]));const [X,Y]=axes(g,W,H,m,xl,xh,yl,yh);for(const [fn,cl] of [[dl,'#2a78d6'],[dh,'#d6336c']]){line(g,X,Y,rows.map(r=>r.c),rows.map(fn),cl,1.6);dots(g,X,Y,rows.map(r=>r.c),rows.map(fn),cl,3.2)}
+   const f=rows[0];html='<table class="ht"><tr><th>cycles</th><th>low</th><th>high</th><th>zero shift</th><th>sensitivity ('+u+'/%)</th><th>change</th></tr>'+rows.map(r=>`<tr><td>${r.c}</td><td>${r.lo.toFixed(2)}</td><td>${r.hi.toFixed(2)}</td><td>${(r.lo-f.lo).toFixed(2)}</td><td>${r.s.toFixed(3)}</td><td>${(100*(r.s/f.s-1)).toFixed(1)} %</td></tr>`).join('')+'</table>'}}
+ else if(rol.length&&(meta.rolling_batches||[]).length>1||rol.some(([r])=>r[C.cond]==='slowdown')){$('cap16').textContent=`rolling: response per slow-down, ${u||'value'} vs position in the turn`;
+  const B=meta.rolling_batches||[];const grp={};rol.forEach(([r,q])=>{const k2=r[C.cv]||'—';(grp[k2]=grp[k2]||[]).push([r,q*sc])});const ks=Object.keys(grp);const cl=['#2a78d6','#d6336c','#1baf7a','#eb6834','#7c4dff'];
+  const med=a=>{const b=a.slice().sort((x,y)=>x-y);return b[Math.floor(b.length/2)]};const base={};ks.forEach(k2=>base[k2]=med(grp[k2].map(a=>a[1])));
+  const all=rol.map(([r,q])=>q*sc-base[r[C.cv]||'—']);const [yl,yh]=ext(all);const [X,Y]=axes(g,W,H,m,0,1,yl,yh);ks.forEach((k2,j)=>dots(g,X,Y,grp[k2].map(a=>a[0][C.rph]),grp[k2].map(a=>a[1]-base[k2]),cl[j%5],2.6));
+  $('cap16').textContent+=` (change from each slow-down's median; colours: ${ks.map((k2,j)=>'×'+k2+' '+['blue','red','green','orange','purple'][j%5]).join(', ')})`;
+  const res=ks.map(k2=>{const A=grp[k2],b=B.find(x=>String(x.slowdown)===String(k2))||{},fr=b.contact_frac||0;const inC=A.filter(a=>Math.abs(a[0][C.rph]-0.5)<fr/2);const revs=new Set(A.map(a=>a[0][C.rev])).size||1;const v=A.map(a=>a[1]);return {k:k2,b,n:A.length/revs,inc:inC.length/revs,pp:Math.max(...v)-Math.min(...v)}});
+  const ref=res.reduce((a,b)=>(+b.k>+a.k?b:a),res[0]);html='<table class="ht"><tr><th>slow-down</th><th>contact (s)</th><th>sweeps / turn</th><th>in contact / turn</th><th>p-p ('+u+')</th><th>vs slowest</th></tr>'+res.map(r=>`<tr><td>×${r.k}</td><td>${r.b.contact_rig_s?r.b.contact_rig_s.toFixed(2):'—'}</td><td>${r.n.toFixed(1)}</td><td>${r.inc.toFixed(1)}</td><td>${r.pp.toFixed(2)}</td><td>${(100*r.pp/ref.pp).toFixed(0)} %</td></tr>`).join('')+'</table><div class="note">“vs slowest” falls when the sweeps no longer resolve the contact pulse: that sets the reader speed needed.</div>'}
+ else{$('cap16').textContent='Series / cycling / rolling-rate results (quantity above)';g.fillStyle='#52514e';g.font='12px system-ui';g.textAlign='center';g.fillText('run a condition series, cycling or rolling with several slow-downs',W/2,H/2)}
+ $('xtab').innerHTML=html}
+
+// ---------------- compare runs
+let CMP=null;
+$('cmpgo').onclick=async()=>{const n=[...$('cmpruns').selectedOptions].map(o=>o.value);if(!n.length){$('cmptab').textContent='select runs';return}
+ const j=await (await fetch('/api/compare?q='+$('cmpq').value+'&names='+encodeURIComponent(n.join('|')))).json();if(j.err){$('cmptab').textContent=j.err;return}CMP=j;drawCmp()};
+function drawCmp(){const j=CMP;if(!j)return;const m={l:62,r:14,t:8,b:22};const [g,W,H]=setup($('c17'));const cl=['#2a78d6','#d6336c','#1baf7a','#eb6834','#7c4dff','#52514e','#0b0b0b'];
+ const P=j.runs.flatMap(r=>r.steps);if(P.length){const [xl,xh]=ext(P.map(p=>p.x)),[yl,yh]=ext(P.map(p=>p.dq));const [X,Y]=axes(g,W,H,m,xl,xh,yl,yh);
+  j.runs.forEach((r,i)=>{const L=r.steps.filter(s=>s.leg!=='unload'),U=r.steps.filter(s=>s.leg==='unload');line(g,X,Y,L.map(s=>s.x),L.map(s=>s.dq),cl[i%7],1.6);g.setLineDash([5,3]);line(g,X,Y,U.map(s=>s.x),U.map(s=>s.dq),cl[i%7],1.2);g.setLineDash([]);dots(g,X,Y,r.steps.map(s=>s.x),r.steps.map(s=>s.dq),cl[i%7],3)})}
+ const u=j.unit,f=(v,d)=>v==null||!isFinite(v)?'–':(+v).toFixed(d);
+ let h=`<table class="ht"><tr><th>run</th><th>device</th><th>configuration</th><th>x</th><th>slope (${u}/unit)</th><th>ppm/unit</th><th>R²</th><th>non-lin (% FS)</th><th>H (${u})</th><th>Q</th></tr>`+j.runs.map((r,i)=>`<tr><td style="color:${cl[i%7]}">${r.name}</td><td>${r.device}</td><td>${r.config}</td><td>${r.xname}</td><td>${r.fit?f(r.fit.slope,3):'–'}</td><td>${f(r.ppm,2)}</td><td>${r.fit?f(r.fit.r2,4):'–'}</td><td>${r.fit?f(r.fit.nonlin_pct,2):'–'}</td><td>${f(r.H,2)}</td><td>${f(r.Q,0)}</td></tr>`).join('')+'</table>';
+ h+='<table class="ht"><tr><th>configuration</th><th>n</th><th>slope mean</th><th>SD</th></tr>'+j.groups.map(gp=>`<tr><td>${gp.group}</td><td>${gp.n}</td><td>${f(gp.mean,3)}</td><td>${f(gp.sd,3)}</td></tr>`).join('')+'</table>';
+ const ctl=j.runs.find(r=>/control/i.test(r.config)&&r.fit),tag=j.runs.find(r=>!/control/i.test(r.config)&&r.fit);if(ctl&&tag)h+=`<div class="note">control / tag slope: <b>${(100*ctl.fit.slope/tag.fit.slope).toFixed(1)} %</b> (${ctl.name} vs ${tag.name}): the part of the shift that does not come from the SAW.</div>`;
+ h+='<div class="note">Step means of the hold sweeps; slope over the load steps; non-lin = largest residual from the line / fitted span; H = largest unload − load. Runs without strain steps use their condition value as x.</div>';$('cmptab').innerHTML=h}
+
+// ---------------- SVD + MCR-ALS
+let MCR=null;
+$('mdata').onchange=()=>{const sp=$('mdata').value==='spectra';$('mfeat').style.display=sp?'none':'grid';$('mspec').style.display=sp?'flex':'none'};
+$('mgo').onclick=async()=>{const sel=id=>[...$(id).selectedOptions].map(o=>o.value);$('mtab').textContent='computing …';
+ const b={calib:sel('mcal'),free:sel('mfree').filter(x=>!sel('mcal').includes(x)),data:$('mdata').value,features:[...document.querySelectorAll('#mfeat input:checked')].map(x=>x.value),
+  source:$('msrc').value,f1:$('mf1').value?+$('mf1').value*1e6:null,f2:$('mf2').value?+$('mf2').value*1e6:null,rows:$('mrows').value,k:$('mk').value,room_T:$('mroom').value,
+  init:$('minit').value,denoise:$('mden').checked,nonneg_C:$('mnn').checked,nonneg_S:$('mdata').value==='spectra'};
+ const j=await post('/api/mcr',b);if(j.err){$('mtab').textContent=j.err;return}MCR=j;drawMcr()};
+function drawMcr(){const j=MCR;if(!j)return;const m={l:52,r:40,t:8,b:22},cl=['#2a78d6','#d6336c','#1baf7a','#eb6834','#7c4dff','#52514e'];
+ {const [g,W,H]=setup($('c18'));const e=j.svd.expl,n=e.length;const [X,Y]=axes(g,W,H,m,0.4,n+0.6,0,100);const bw=(X(1)-X(0))*0.6;
+  e.forEach((v,i)=>{g.fillStyle=i<j.k?'#2a78d6':'#c9c8c4';g.fillRect(X(i+1)-bw/2,Y(v),bw,Y(0)-Y(v))});line(g,X,Y,e.map((_,i)=>i+1),j.svd.cum,'#52514e',1);
+  const ind=j.svd.ind.filter(v=>v>0);if(ind.length){const lg=ind.map(Math.log10),lo=Math.min(...lg),hi=Math.max(...lg)+1e-9;const Y2=v=>H-m.b-((Math.log10(v)-lo)/(hi-lo||1))*(H-m.t-m.b);g.strokeStyle='#eb6834';g.lineWidth=1.4;g.beginPath();ind.forEach((v,i)=>{const x=X(i+1),y=Y2(v);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()}
+  const rk=j.svd.rank;g.fillStyle='#d6336c';g.beginPath();g.moveTo(X(rk),m.t+2);g.lineTo(X(rk)-5,m.t+11);g.lineTo(X(rk)+5,m.t+11);g.fill()}
+ {const [g,W,H]=setup($('c19'));const S=j.svd.scores.slice(0,3);if(S.length&&S[0].length){const xs=S[0].map((_,i)=>i);const [yl,yh]=ext(S.flat());const [X,Y]=axes(g,W,H,m,0,xs.length-1,yl,yh);S.forEach((s,i)=>line(g,X,Y,xs,s,cl[i],1.1))}}
+ {const [g,W,H]=setup($('c20'));const R=j.rows,isCal=j.names[0].startsWith('strain')||j.names[0].startsWith('temp');
+  if(isCal){$('cap20').textContent='MCR: predicted (y) vs known (x): strain % blue, ΔT K red; open = free runs';const P=[];j.names.forEach((nm,c)=>{const known=nm.startsWith('strain')?R.strain.map(v=>v==null?null:v-j.reference.strain_pct):nm.startsWith('temp')?R.temp.map(v=>v==null||j.reference.temp_C==null?null:v-j.reference.temp_C):null;if(known)known.forEach((x,i)=>{if(x!=null)P.push([x,j.C[c][i],c,R.role[i]])})});
+   if(P.length){const [lo,hi]=ext(P.flatMap(p=>[p[0],p[1]]));const [X,Y]=axes(g,W,H,m,lo,hi,lo,hi);g.strokeStyle='#52514e';g.beginPath();g.moveTo(X(lo),Y(lo));g.lineTo(X(hi),Y(hi));g.stroke();
+    P.forEach(p=>{g.strokeStyle=g.fillStyle=cl[p[2]];g.beginPath();g.arc(X(p[0]),Y(p[1]),2.6,0,7);p[3]==='free'?g.stroke():g.fill()})}}
+  else{$('cap20').textContent='MCR: components C vs row (colour = component)';const xs=j.C[0].map((_,i)=>i);const [yl,yh]=ext(j.C.flat());const [X,Y]=axes(g,W,H,m,0,xs.length-1,yl,yh);j.C.forEach((c,i)=>line(g,X,Y,xs,c,cl[i%6],1.1))}}
+ {const [g,W,H]=setup($('c21'));const S=j.S;if(typeof S.axis[0]==='number'){$('cap21').textContent='MCR signatures S vs MHz';const [yl,yh]=ext(S.values.flat());const [X,Y]=axes(g,W,H,m,S.axis[0],S.axis[S.axis.length-1],yl,yh);S.values.forEach((v,i)=>line(g,X,Y,S.axis,v,cl[i%6],1.2))}
+  else{$('cap21').textContent='MCR signatures S (feature units per component unit; bars per feature, colour = component)';const nf=S.axis.length,k=S.values.length;const all=S.values.flat().map(Math.abs),mx=Math.max(...all)||1;
+   const [X,Y]=axes(g,W,H,{l:52,r:14,t:8,b:34},-0.5,nf-0.5,-1.05,1.05);const bw=(X(1)-X(0))*0.8/k;S.values.forEach((v,c)=>v.forEach((y,i)=>{const yy=y/mx;g.fillStyle=cl[c%6];const x=X(i)-(X(1)-X(0))*0.4+c*bw;g.fillRect(x,Math.min(Y(0),Y(yy)),bw-1,Math.abs(Y(yy)-Y(0)))}));
+   g.fillStyle='#52514e';g.textAlign='center';g.textBaseline='top';S.axis.forEach((a,i)=>g.fillText(a.replace('_Hz',''),X(i),H-14))}}
+ const f=(v,d)=>v==null||!isFinite(v)?'–':(+v).toFixed(d);
+ let h=`<div class="note"><b>SVD</b>: rank ${j.svd.rank} (IND minimum), ${j.k} component(s) used${j.svd.denoised?', data reduced to them first':''}; variance ${j.svd.expl.slice(0,5).map(v=>v.toFixed(2)).join(' / ')} %. Scores vs strain r = ${j.svd.r_strain.map(v=>f(v,2)).join(', ')}; vs temperature r = ${j.svd.r_temp.map(v=>f(v,2)).join(', ')}.</div>`;
+ h+=`<div class="note"><b>MCR-ALS</b>: ${j.n_rows} rows × ${j.n_cols} columns, lack of fit ${f(j.lof_pct,2)} %, variance explained ${f(j.var_expl_pct,2)} %, ${j.iterations} iterations.</div>`;
+ h+='<table class="ht"><tr><th>component</th><th>r strain</th><th>r temp.</th><th>RMSE free runs</th><th>1-sweep σ</th><th>signature</th></tr>'+j.components.map(c=>`<tr><td>${c.name}</td><td>${f(c.r_strain,3)}</td><td>${f(c.r_temp,3)}</td><td>${f(c.rmse_free,3)}</td><td>${f(c.sd_one_sweep,3)}</td><td style="text-align:left">${(c.sig||[]).map(s=>`${s.feature.replace('_Hz','')} ${s.value.toPrecision(4)} ${s.unit}`).join('<br>')}</td></tr>`).join('')+'</table>';
+ if(j.resolution)h+=`<div class="note">Conditioning of the sensitivity matrix (noise-weighted): <b>${f(j.resolution.cond,1)}</b>${j.resolution.cond>30?' <span class="warn">— the two resonances respond too alike: strain and temperature are hard to tell apart</span>':''}. Feature noise: ${j.resolution.noise.map(x=>x.feature.replace('_Hz','')+' '+x.sd.toPrecision(3)+' '+x.unit).join(', ')}.</div>`;
+ h+=`<div class="note">Files: <a href="/files/${j.folder}/" target="_blank">${j.folder}</a> (C.csv predicted per sweep, S.csv, svd.csv, svd_scores.csv, summary.json). Reference row: ${f(j.reference.strain_pct,2)} %, ${j.reference.temp_C==null?'no temperature':f(j.reference.temp_C,2)+' °C'}.</div>`;
+ $('mtab').innerHTML=h}
+
+// ---------------- strain-rate ramps
+function rampDerive(){const r=$('arates').value.split(',').map(Number).filter(v=>v>0),lo=+$('alo').value,hi=+$('ahi').value,n=+$('arep').value||1,pa=+$('apause').value||0,lim=+$('adelim').value||0.5;
+ const sw=track.length?track.slice(-10).map((x,i,a)=>i?x[0]-a[i-1][0]:null).filter(v=>v>0):[];const ts=sw.length?sw.sort((a,b)=>a-b)[Math.floor(sw.length/2)]:null;
+ const tot=r.reduce((a,v)=>a+n*(2*Math.abs(hi-lo)/v+pa),0);
+ $('ader').innerHTML=`${r.length} rates, about <b>${(tot/60).toFixed(0)} min</b>`+(ts?`; sweeps now take ${ts.toFixed(2)} s → rates above <b>${(lim/ts).toPrecision(2)} %/s</b> cannot be resolved with this sweep`:'; start the measurement once to see the sweep time')}
+['arates','alo','ahi','arep','apause','adelim'].forEach(id=>$(id).addEventListener('change',rampDerive));rampDerive();
+$('arun').onclick=async()=>{await post('/api/stage/config',scfg());const j=await post('/api/ramps',Object.assign(params(),{rrates:$('arates').value,rlo:$('alo').value,rhi:$('ahi').value,rrep:$('arep').value,rpause:$('apause').value}));err(j);if(!j.err){viewing=null;since=0;sweeps=[];track=[]}};
+$('aabort').onclick=()=>post('/api/abort');
+function rampResults(qi,lim){// per rate: slope of the quantity vs strain over the sweeps that ran with < lim strain change
+ const g={};track.forEach(r=>{if(r[C.state]!=='ramp'||r[qi]==null||r[C.e]==null)return;const k=r[C.cv];(g[k]=g[k]||{all:0,ok:[]}).all++;if(r[C.des]!=null&&r[C.des]<=lim)g[k].ok.push([r[C.e],r[qi]])});
+ return Object.entries(g).map(([k,o])=>{const [a,b]=o.ok.length>2?lsq(o.ok.map(p=>p[0]),o.ok.map(p=>p[1])):[NaN,NaN];return {rate:+k,n:o.all,ok:o.ok.length,slope:b,icpt:a}}).sort((a,b)=>a.rate-b.rate)}
+
+// ---------------- go / no-go for the plan experiment of the loaded or running run
+let INV=null;
+function critOf(){return (meta&&meta.criteria)||getCrit()||{}}
+function gonogo(){const c=critOf(),x=(meta&&meta.exp)||c.exp||'';const E=EXP.find(e=>e[0]===x);$('gexp').textContent=E?`#${E[0]} ${E[1]}`:'—';
+ if(!E){$('gng').innerHTML='Load or run an experiment of the plan (Experiment = 1 … 10).';return}
+ const thr=k=>c[k]===undefined||c[k]===''?null:c[k],num=k=>thr(k)==null?null:+thr(k),f=(v,d)=>v==null||!isFinite(v)?'–':(+v).toFixed(d);
+ const V=(ok,txt)=>ok==null?`<span class="warn">no threshold set before the run</span> ${txt||''}`:(ok?'<b style="color:var(--aqua)">GO</b>':'<b style="color:var(--red)">NO-GO</b>')+(txt?' — '+txt:'');
+ let h='';const kF=[[C.f1,'mode 1'],[C.f2,'mode 2']];
+ if(x==='1'){const B=track.filter(r=>r[C.f1]!=null||r[C.f2]!=null),both=track.filter(r=>r[C.f1]!=null&&r[C.f2]!=null),fr=track.length?both.length/track.length:NaN;
+  const m1=both.length?mean(both.map(r=>r[C.f1])):NaN,m2=both.length?mean(both.map(r=>r[C.f2])):NaN;
+  h=`both modes found in <b>${both.length}/${track.length}</b> sweeps (${f(100*fr,0)} %); f₁ ${f(m1/1e6,4)} MHz, f₂ ${f(m2/1e6,4)} MHz, f₂/f₁ = <b>${f(m2/m1,4)}</b>; Q₁ ${f(mean(both.map(r=>r[C.Q1]).filter(v=>v!=null)),0)}, Q₂ ${f(mean(both.map(r=>r[C.Q2]).filter(v=>v!=null)),0)}<br>`+V(num('minfrac')==null?null:fr>=num('minfrac'),`needs ≥ ${thr('minfrac')}`)}
+ else if(x==='2'){const qt=(c.qtype||'QL').toUpperCase()==='Q0',k1=qt?C.Q01:C.Q1,k2=qt?C.Q02:C.Q2;const g={};track.filter(r=>r[C.state]==='hold'&&r[C.cv]!=null).forEach(r=>{(g[r[C.cv]]=g[r[C.cv]]||[]).push(r)});
+  const S=Object.entries(g).map(([k,R])=>({k,q1:mean(R.map(r=>r[k1]).filter(v=>v!=null)),q2:mean(R.map(r=>r[k2]).filter(v=>v!=null)),l1:mean(R.map(r=>r[C.Q1]).filter(v=>v!=null)),l2:mean(R.map(r=>r[C.Q2]).filter(v=>v!=null)),u1:mean(R.map(r=>r[C.Q01]).filter(v=>v!=null)),u2:mean(R.map(r=>r[C.Q02]).filter(v=>v!=null)),n:R.length}));
+  const d=S.find(s=>/down/i.test(s.k))||S[S.length-1];
+  h='<table class="ht"><tr><th>state</th><th>QL mode 1</th><th>QL mode 2</th><th>Q0 mode 1</th><th>Q0 mode 2</th><th>n</th></tr>'+S.map(s=>`<tr><td>${s.k}</td><td>${f(s.l1,0)}</td><td>${f(s.l2,0)}</td><td>${f(s.u1,0)}</td><td>${f(s.u2,0)}</td><td>${s.n}</td></tr>`).join('')+'</table>'+
+   (d?V(num('Qmin')==null?null:Math.min(d.q1,d.q2)>=num('Qmin'),`${d.k}: ${qt?'Q0':'QL'} ${f(d.q1,0)} / ${f(d.q2,0)}, needs ≥ ${thr('Qmin')} for both`):'no hold sweeps yet')}
+ else if(x==='3'||x==='10'){let rows='',okAll=true,any=false;const sl=[];
+  for(const [k,lab] of kF){const L=track.filter(r=>r[C.state]==='hold'&&r[k]!=null&&r[C.target]!=null&&(r[C.leg]==='load'||r[C.leg]==='unload'));if(!L.length)continue;
+   const lo=Math.min(...L.map(r=>r[C.target]));const cyc=[...new Set(L.map(r=>r[C.cyc]||1))].sort((a,b)=>a-b);
+   const at=(cy,leg)=>{const R=L.filter(r=>(r[C.cyc]||1)===cy&&r[C.leg]===leg&&r[C.target]===lo);return R.length?mean(R.map(r=>r[k])):NaN};
+   const z0=at(cyc[0],'load');const ret=cyc.map(cy=>{const u=at(cy,'unload'),nx=at(cy+1,'load');return ((isFinite(u)?u:nx)-z0)/1e3});
+   const Ld=L.filter(r=>r[C.leg]==='load');const [a,b]=lsq(Ld.map(r=>r[C.e]),Ld.map(r=>r[k]));const ppm=b/a*1e6;sl.push(b);
+   const gf=num(k===C.f1?'gf1':'gf2');const mx=Math.max(...ret.filter(isFinite).map(Math.abs));any=true;if(num('ret')!=null&&!(mx<=num('ret')))okAll=false;
+   rows+=`<tr><td>${lab}</td><td>${f(b/1e3,3)}</td><td>${f(ppm,2)}</td><td>${gf?f(ppm/gf,4):'–'}</td><td>${ret.map(v=>f(v,2)).join(' / ')}</td></tr>`}
+  h=any?'<table class="ht"><tr><th></th><th>slope (kHz/%)</th><th>ppm/%</th><th>transfer ratio</th><th>0 % return per cycle (kHz)</th></tr>'+rows+'</table>'+
+   (sl.length===2?`<div>strain-coefficient ratio k₁/k₂ = <b>${f(sl[0]/sl[1],3)}</b> (with the TCF ratio from #5 this sets the inversion’s conditioning)</div>`:'')+V(num('ret')==null?null:okAll,`0 % return ≤ ${thr('ret')} kHz`):'no load/unload steps yet'}
+ else if(x==='4'){const lim=num('delim')||+$('adelim').value||0.5;h='';for(const [k,lab] of kF){const R=rampResults(k,lim);if(!R.length)continue;const ref=R.find(r=>isFinite(r.slope));
+   const dv=R.map(r=>isFinite(r.slope)&&ref?100*(r.slope/ref.slope-1):NaN);const mx=Math.max(...dv.filter(isFinite).map(Math.abs));
+   h+=`<div class="sub">${lab}</div><table class="ht"><tr><th>rate (%/s)</th><th>sweeps</th><th>usable (Δε < ${lim} %)</th><th>slope (kHz/%)</th><th>vs slowest</th></tr>`+R.map((r,i)=>`<tr><td>${r.rate}</td><td>${r.n}</td><td>${r.ok}</td><td>${isFinite(r.slope)?f(r.slope/1e3,3):'not resolved'}</td><td>${isFinite(dv[i])?f(dv[i],1)+' %':'–'}</td></tr>`).join('')+'</table>'+
+   V(num('dev')==null?null:mx<=num('dev'),`largest change ${f(mx,1)} % over the resolved rates (${R.filter(r=>isFinite(r.slope)).map(r=>r.rate).join(', ')} %/s); rates marked “not resolved” are not tested by this reader`)}
+  if(!h)h='no ramp sweeps yet'}
+ else if(x==='5'){h='<table class="ht"><tr><th></th><th>TCF (ppm/K)</th><th>kHz/K</th><th>states</th></tr>';for(const [k,lab] of kF){const R=track.filter(r=>r[C.state]==='hold'&&r[k]!=null&&(r[C.T]!=null||typeof r[C.cv]==='number'));if(R.length<2)continue;
+   const T=R.map(r=>r[C.T]!=null?r[C.T]:r[C.cv]);const [a,b]=lsq(T,R.map(r=>r[k]));h+=`<tr><td>${lab}</td><td>${f(b/a*1e6,2)}</td><td>${f(b/1e3,3)}</td><td>${R.length}</td></tr>`}h+='</table><div>no go / no-go criterion in the plan: the TCFs feed #6.</div>'}
+ else if(x==='6'||x==='7'){h=INV?`leave-one-state-out RMSE: strain <b>${f(INV.loso_e,3)} %</b>, temperature <b>${f(INV.loso_T,2)} K</b> (fit: ${f(INV.rmse_e,3)} %, ${f(INV.rmse_T,2)} K), ${INV.n_states} states<br>`+
+   V(num('loso_e')==null||num('loso_T')==null?null:(INV.loso_e<=num('loso_e')&&INV.loso_T<=num('loso_T')),`needs ≤ ${thr('loso_e')} % and ≤ ${thr('loso_T')} K`):'run the <b>2×2 inversion</b> with this run as calibration'}
+ else if(x==='8'){let rows='',ok=true,any=false;for(const [k,lab] of kF){const R=track.filter(r=>r[C.state]==='hold'&&r[C.leg]==='check'&&r[k]!=null);if(!R.length)continue;const g={};R.forEach(r=>{const cy=r[C.cyc]||0;(g[cy]=g[cy]||{});(g[cy][r[C.target]]=g[cy][r[C.target]]||[]).push(r[k])});
+   const S=Object.entries(g).map(([cy,o])=>{const ks=Object.keys(o).map(Number).sort((a,b)=>a-b);if(ks.length<2)return null;const lo=mean(o[ks[0]]),hi=mean(o[ks[ks.length-1]]);return {cy:+cy,lo,s:(hi-lo)/(ks[ks.length-1]-ks[0])}}).filter(Boolean).sort((a,b)=>a.cy-b.cy);if(S.length<2)continue;
+   const a=S[0],z=S[S.length-1],ds=100*(z.s/a.s-1),dz=(z.lo-a.lo)/1e3;any=true;if((num('sens')!=null&&Math.abs(ds)>num('sens'))||(num('zero')!=null&&Math.abs(dz)>num('zero')))ok=false;
+   rows+=`<tr><td>${lab}</td><td>${z.cy}</td><td>${f(ds,2)} %</td><td>${f(dz,2)}</td></tr>`}
+  h=any?'<table class="ht"><tr><th></th><th>cycles</th><th>sensitivity change</th><th>zero shift (kHz)</th></tr>'+rows+'</table>'+V(num('sens')==null||num('zero')==null?null:ok,`needs ≤ ${thr('sens')} % and ≤ ${thr('zero')} kHz`):'no checks yet'}
+ else if(x==='9'){h=INV&&INV.free&&INV.free.rmse_e_vs_stage!=null?`recovered strain vs stage: RMSE <b>${f(INV.free.rmse_e_vs_stage,3)} %</b>, bias ${f(INV.free.bias_e,3)} %`+(INV.free.rmse_T_vs_known!=null?`; temperature RMSE ${f(INV.free.rmse_T_vs_known,2)} K`:'')+'<br>'+
+   V(num('rmse_e')==null?null:INV.free.rmse_e_vs_stage<=num('rmse_e'),`needs ≤ ${thr('rmse_e')} %`):'run the <b>2×2 inversion</b>: #6 as calibration, this run as free'}
+ h+=c.set_at?`<div class="note">thresholds fixed at ${c.set_at} (meta.json)</div>`:'';$('gng').innerHTML=h}
+
+// ---------------- 2x2 inversion
+$('igo').onclick=async()=>{const sel=id=>[...$(id).selectedOptions].map(o=>o.value);$('itab').textContent='computing …';$('invbox').style.display='block';
+ const b={calib:sel('mcal'),free:sel('mfree'),features:[...document.querySelectorAll('#mfeat input:checked')].map(x=>x.value),model:$('imodel').value,room_T:$('mroom').value};
+ const j=await post('/api/invert',b);if(j.err){$('itab').textContent=j.err;return}INV=j;drawInv();gonogo()};
+function drawInv(){const j=INV;if(!j)return;const m={l:52,r:14,t:8,b:22},f=(v,d)=>v==null||!isFinite(v)?'–':(+v).toFixed(d);
+ const S=j.states;S.forEach(s=>{s.tk=s.c!=null?s.c:Math.round(s.T);s.ek=s.t!=null?s.t:+s.e.toFixed(1)});const Ts=[...new Set(S.map(s=>s.tk))].sort((a,b)=>a-b),Es=[...new Set(S.map(s=>s.ek))].sort((a,b)=>a-b);
+ {const [g,W,H]=setup($('c22'));const half=(W-10)/2;for(const q of [0,1]){const vals=S.map(s=>s.d[q]/1e3);const lo=Math.min(...vals),hi=Math.max(...vals);const x0=q*(half+10);
+   const cw=(half-30)/Math.max(1,Ts.length),ch=(H-30)/Math.max(1,Es.length);S.forEach(s=>{const i=Ts.indexOf(s.tk),k=Es.indexOf(s.ek);g.fillStyle=heat((s.d[q]/1e3-lo)/((hi-lo)||1));g.fillRect(x0+28+i*cw,H-22-(k+1)*ch,cw+0.5,ch+0.5)});
+   g.fillStyle='#52514e';g.font='10px system-ui';g.textAlign='center';Ts.forEach((t,i)=>g.fillText(t,x0+28+(i+0.5)*cw,H-12));g.textAlign='right';Es.forEach((e,k)=>{if(k%2===0)g.fillText(e,x0+26,H-22-(k+0.5)*ch)});
+   g.textAlign='left';g.fillText(`Δf${q?'₂':'₁'} ${lo.toFixed(0)}…${hi.toFixed(0)} kHz`,x0+30,10)}}
+ {const [g,W,H]=setup($('c23'));const X1=S.map(s=>s.d[0]/1e3),Y1=S.map(s=>s.d[1]/1e3);const [xl,xh]=ext(X1),[yl,yh]=ext(Y1);const [X,Y]=axes(g,W,H,m,xl,xh,yl,yh);
+  Ts.forEach(t=>{const A=S.filter(s=>s.tk===t).sort((a,b)=>a.e-b.e);line(g,X,Y,A.map(s=>s.d[0]/1e3),A.map(s=>s.d[1]/1e3),'#2a78d6',1.2)});
+  Es.forEach(e=>{const A=S.filter(s=>s.ek===e).sort((a,b)=>a.T-b.T);line(g,X,Y,A.map(s=>s.d[0]/1e3),A.map(s=>s.d[1]/1e3),'#d6336c',1.0)});dots(g,X,Y,X1,Y1,'#0b0b0b',2)}
+ {const [g,W,H]=setup($('c24'));const P=S.flatMap(s=>[[s.e,s.re,0,1],[s.e,s.le,0,0],[s.T,s.rT,1,1],[s.T,s.lT,1,0]]);const [lo,hi]=ext(P.flatMap(p=>[p[0],p[1]]));const [X,Y]=axes(g,W,H,m,lo,hi,lo,hi);
+  g.strokeStyle='#52514e';g.beginPath();g.moveTo(X(lo),Y(lo));g.lineTo(X(hi),Y(hi));g.stroke();P.forEach(p=>{g.strokeStyle=g.fillStyle=p[2]?'#d6336c':'#2a78d6';g.beginPath();g.arc(X(p[0]),Y(p[1]),2.6,0,7);p[3]?g.fill():g.stroke()})}
+ {const [g,W,H]=setup($('c25'));const R=j.rows;if(R.length){const m2={l:52,r:44,t:8,b:22};const t=R.map(r=>r.t/60);const [xl,xh]=ext(t),[yl,yh]=ext(R.map(r=>r.e).concat(R.map(r=>r.stage).filter(v=>v!=null)));const [X,Y]=axes(g,W,H,m2,xl,xh,yl,yh);
+   line(g,X,Y,t,R.map(r=>r.stage),'#0b0b0b',1.0);dots(g,X,Y,t,R.map(r=>r.e),'#2a78d6',1.8);const [tl,th]=ext(R.map(r=>r.T));const Y2=y=>H-m2.b-((y-tl)/(th-tl))*(H-m2.t-m2.b);dots(g,X,Y2,t,R.map(r=>r.T),'#d6336c',1.4);
+   g.fillStyle='#d6336c';g.textAlign='left';g.textBaseline='middle';g.fillText(th.toFixed(1)+'°C',W-m2.r+3,Y2(th));g.fillText(tl.toFixed(1)+'°C',W-m2.r+3,Y2(tl))}
+  else{g.fillStyle='#52514e';g.font='12px system-ui';g.textAlign='center';g.fillText('select free runs to invert them',W/2,H/2)}}
+ let h=`<table class="ht"><tr><th>feature</th><th>k_ε (${j.coefficients[0].unit}/%)</th><th>ppm/%</th><th>k_T (${j.coefficients[0].unit}/K)</th><th>ppm/K</th><th>fit RMSE</th><th>repeatability σ</th></tr>`+
+  j.coefficients.map(c=>`<tr><td>${c.feature.replace('_Hz','')}</td><td>${f(c.k_e,3)}</td><td>${f(c.ppm_e,2)}</td><td>${f(c.k_T,3)}</td><td>${f(c.ppm_T,2)}</td><td>${f(c.fit_rmse,2)}</td><td>${f(c.repeat_sd,2)}</td></tr>`).join('')+'</table>';
+ h+=`<div class="note">${j.model} model, ${j.n_states} states, reference ${f(j.reference.strain_pct,2)} % / ${f(j.reference.temp_C,1)} °C. k_ε ratio ${f(j.ratio_k_e,3)}, k_T ratio ${f(j.ratio_k_T,3)}; range-scaled condition number <b>${f(j.cond_range_scaled,1)}</b>${j.cond_range_scaled>30?' <span class="warn">(ill-conditioned: the two modes respond too alike)</span>':''}.</div>`;
+ h+=`<div class="note">Recovered on the calibration states: strain RMSE <b>${f(j.rmse_e,3)} %</b>, temperature <b>${f(j.rmse_T,2)} K</b>; leave-one-state-out: <b>${f(j.loso_e,3)} %</b>, <b>${f(j.loso_T,2)} K</b>. One-sweep σ from the repeatability: ${f(j.sigma_one_sweep.strain_pct,3)} % and ${f(j.sigma_one_sweep.temp_K,2)} K.</div>`;
+ if(j.free.n)h+=`<div class="note">Free runs, ${j.free.n} sweeps: strain vs stage RMSE <b>${f(j.free.rmse_e_vs_stage,3)} %</b> (bias ${f(j.free.bias_e,3)} %)${j.free.rmse_T_vs_known!=null?`, temperature RMSE ${f(j.free.rmse_T_vs_known,2)} K`:''}. Stage strain is the commanded grip strain, so slip and creep count as error here.</div>`;
+ h+=`<div class="note">Files: <a href="/files/${j.folder}/" target="_blank">${j.folder}</a> (states.csv, free.csv, summary.json).</div>`;$('itab').innerHTML=h}
+
+window.addEventListener('resize',()=>{draw();drawCmp();drawMcr();drawInv()});scan();listRuns();poll();setTimeout(rollPreview,500);
+</script></body></html>

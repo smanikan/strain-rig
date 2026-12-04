@@ -1,11 +1,12 @@
 # strain-rig
 
-Local web app for the motorized strain rig (Arduino + CNC shield running GRBL 1.1).
-The app is a small Python server that opens a page in the browser; nothing runs in the cloud.
+Local web apps for the motorized strain rig (Arduino + CNC shield running GRBL 1.1).
+Each app is a small Python server that opens a page in the browser; nothing runs in the cloud.
 
 | Folder | Measures | Instruments | Page |
 |---|---|---|---|
 | `resistance_strain_app` | Resistance of a printed line under strain | GRBL stage, Keithley 2450 (VISA, SCPI command set) | http://localhost:8078 |
+| `saw_strain_app` | Resonances of a device on the stage, read by a network analyzer | GRBL stage, NanoVNA or Anritsu VectorStar | http://localhost:8076 |
 
 ## Start
 
